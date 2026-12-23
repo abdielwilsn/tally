@@ -180,6 +180,18 @@ describe('store', function () {
         'beyond 64 bits' => '99999999999999999999',
     ]);
 
+    it('treats a reference with surrounding whitespace as the same reference', function () {
+        $source = Wallet::factory()->withBalance(10000)->create();
+        $destination = Wallet::factory()->create();
+        $this->postJson('/transfers', transferPayload($source, $destination, reference: 'TRF-2026-00001'))->assertCreated();
+
+        // Laravel's TrimStrings middleware strips surrounding whitespace before validation.
+        $retry = $this->postJson('/transfers', transferPayload($source, $destination, reference: " TRF-2026-00001\n"));
+
+        $retry->assertOk()->assertJsonPath('data.reference', 'TRF-2026-00001');
+        expect(walletBalance($source))->toBe(5000);
+    });
+
     it('returns 422 for a transfer to the same wallet', function () {
         $wallet = Wallet::factory()->withBalance(10000)->create();
 
@@ -203,7 +215,7 @@ describe('store', function () {
         'malformed source' => ['sourceWalletId', 'wallet-001', 'The source wallet id field must be a valid UUID.'],
     ]);
 
-    it('returns 422 for a missing, overlong or unsafe reference', function (?string $reference, string $message) {
+    it('returns 422 for a missing or overlong reference, or one outside the allowed characters', function (?string $reference, string $message) {
         $source = Wallet::factory()->withBalance(10000)->create();
         $destination = Wallet::factory()->create();
 
@@ -213,7 +225,11 @@ describe('store', function () {
     })->with([
         'missing' => [null, 'The reference field is required.'],
         'too long' => [str_repeat('A', 101), 'The reference field must not be greater than 100 characters.'],
-        'unsafe characters' => ["TRF-1'; DROP TABLE transfers;--", 'The reference may only contain letters, numbers, dots, underscores, colons and hyphens.'],
+        // The character rule keeps idempotency keys unambiguous and log-safe. SQL injection
+        // is prevented separately, by parameter binding, for every value.
+        'quotes, spaces and semicolons' => ["TRF-1'; DROP TABLE transfers;--", 'The reference may only contain letters, numbers, dots, underscores, colons and hyphens.'],
+        'line break inside' => ["TRF-1\nTRF-2", 'The reference may only contain letters, numbers, dots, underscores, colons and hyphens.'],
+        'look-alike dash' => ['TRF–1', 'The reference may only contain letters, numbers, dots, underscores, colons and hyphens.'],
     ]);
 
     it('leaves no partial records when the credit fails after the debit', function () {
