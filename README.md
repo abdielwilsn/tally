@@ -433,8 +433,7 @@ These are plans. None of them has been load-tested.
 1. **The health check doesn't test the database.** `/up` returns 200 even when PostgreSQL is down.
 2. **Correlation IDs are never set.** The columns exist and the code reads the value, but no middleware creates one, so they are always empty.
 3. **Logs are not structured.** They use Laravel's text format instead of JSON.
-4. **CI fails.** The GitHub Actions workflow has no PostgreSQL service, so its migrations can't connect.
-5. **Some webhook conflicts are only in the logs.** A rejected event doesn't store which deposit it conflicted with. An event ID reused with different data is refused, but that attempt is not saved.
+4. **Some webhook conflicts are only in the logs.** A rejected event doesn't store which deposit it conflicted with. An event ID reused with different data is refused, but that attempt is not saved.
 
 **Known weaknesses**
 
