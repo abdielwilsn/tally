@@ -47,11 +47,13 @@ class InitiateTransfer
                 fn (): TransferOutcome => $this->transfer($sourceWalletId, $destinationWalletId, $amount, $reference, $requestHash),
                 self::ATTEMPTS,
             );
-        } catch (UniqueConstraintViolationException) {
-            // Unreachable while the source account lock serializes transfers from a
-            // wallet, but the unique index is the final word: treat it as a retry.
-            return $this->replay($sourceWalletId, $reference, $requestHash)
-                ?? throw new TransferReferenceConflict;
+        } catch (UniqueConstraintViolationException $violation) {
+            // Not expected while the source-account lock serializes transfers from a
+            // wallet; the (source_wallet_id, reference) unique index is the backstop
+            // if that ever changes. The losing transaction has already rolled back.
+            // If no earlier transfer exists, the violation came from some other index:
+            // a real bug, so let it surface instead of disguising it as a 409.
+            return $this->replay($sourceWalletId, $reference, $requestHash) ?? throw $violation;
         }
     }
 
