@@ -1,6 +1,5 @@
 <?php
 
-use App\Modules\Deposits\Actions\ReceivePaymentXEvent;
 use App\Modules\Ledger\Enums\SystemAccount;
 use App\Modules\Ledger\Enums\TransactionType;
 use App\Modules\Ledger\LedgerPoster;
@@ -10,6 +9,7 @@ use App\Modules\Reconciliation\Actions\GenerateReconciliationReport;
 use App\Modules\Reconciliation\Reports\ReconciliationReport;
 use App\Modules\Transfers\Actions\InitiateTransfer;
 use App\Modules\Wallets\Models\Wallet;
+use App\Modules\Webhooks\Actions\ReceivePaymentXEvent;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;

@@ -21,7 +21,7 @@ pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
 
-pest()->use(PaymentXWebhooks::class)->in('Feature/Modules/Deposits', 'Feature/Modules/Notifications');
+pest()->use(PaymentXWebhooks::class)->in('Feature/Modules/Webhooks', 'Feature/Modules/Notifications');
 
 pest()->use(TransactionNotifications::class)->in('Feature/Modules/Notifications', 'Concurrency');
 

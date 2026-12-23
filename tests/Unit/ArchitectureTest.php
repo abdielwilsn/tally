@@ -11,7 +11,9 @@
 |   Ledger     the double-entry engine: knows accounts and IDs, nothing else
 |   Customers  knows nothing about other modules
 |   Wallets    -> Customers, Ledger (opens each wallet's ledger account)
-|   Transfers, Deposits -> Wallets, Ledger, Notifications
+|   Webhooks   receives and records events: knows no other module
+|   Transfers  -> Wallets, Ledger, Notifications
+|   Deposits   -> Wallets, Ledger, Notifications, Webhooks (handles deposit events)
 |   Reconciliation      -> reads every module's tables through SQL, read-only
 |
 | Only the Ledger module may move money: Transfers and Deposits validate
@@ -39,6 +41,7 @@ arch('lower-level modules never depend on higher-level ones')
         'App\Modules\Deposits',
         'App\Modules\Notifications',
         'App\Modules\Reconciliation',
+        'App\Modules\Webhooks',
     ]);
 
 arch('customers know nothing about wallets or the ledger')
@@ -49,9 +52,21 @@ arch('the ledger knows nothing about customers or wallets')
     ->expect('App\Modules\Ledger')
     ->not->toUse(['App\Modules\Customers', 'App\Modules\Wallets']);
 
+arch('webhooks know nothing about the modules that handle their events')
+    ->expect('App\Modules\Webhooks')
+    ->not->toUse([
+        'App\Modules\Customers',
+        'App\Modules\Wallets',
+        'App\Modules\Ledger',
+        'App\Modules\Transfers',
+        'App\Modules\Deposits',
+        'App\Modules\Notifications',
+        'App\Modules\Reconciliation',
+    ]);
+
 arch('transfers and deposits are independent of each other')
     ->expect('App\Modules\Transfers')
-    ->not->toUse('App\Modules\Deposits')
+    ->not->toUse(['App\Modules\Deposits', 'App\Modules\Webhooks'])
     ->and('App\Modules\Deposits')
     ->not->toUse('App\Modules\Transfers');
 
@@ -61,6 +76,7 @@ arch('notifications never touch the ledger or money-moving modules')
         'App\Modules\Ledger\LedgerPoster',
         'App\Modules\Transfers',
         'App\Modules\Deposits',
+        'App\Modules\Webhooks',
     ]);
 
 arch('only transfers and deposits may post to the ledger')
@@ -77,6 +93,7 @@ arch('reconciliation is read-only')
         'App\Modules\Ledger\LedgerPoster',
         'App\Modules\Transfers\Actions',
         'App\Modules\Deposits\Actions',
+        'App\Modules\Webhooks\Actions',
     ]);
 
 arch('a module\'s HTTP layer is private to that module')
@@ -84,15 +101,16 @@ arch('a module\'s HTTP layer is private to that module')
     ->and('App\Modules\Wallets\Http')->toOnlyBeUsedIn('App\Modules\Wallets')
     ->and('App\Modules\Ledger\Http')->toOnlyBeUsedIn('App\Modules\Ledger')
     ->and('App\Modules\Transfers\Http')->toOnlyBeUsedIn('App\Modules\Transfers')
-    ->and('App\Modules\Deposits\Http')->toOnlyBeUsedIn('App\Modules\Deposits');
+    ->and('App\Modules\Deposits\Http')->toOnlyBeUsedIn('App\Modules\Deposits')
+    ->and('App\Modules\Webhooks\Http')->toOnlyBeUsedIn('App\Modules\Webhooks');
 
 arch('controllers and commands leave queries and money to actions')
     ->expect([
         'App\Modules\Customers\Http\Controllers',
         'App\Modules\Wallets\Http\Controllers',
         'App\Modules\Transfers\Http\Controllers',
-        'App\Modules\Deposits\Http\Controllers',
-        'App\Modules\Deposits\Console',
+        'App\Modules\Webhooks\Http\Controllers',
+        'App\Modules\Webhooks\Console',
         'App\Modules\Notifications\Console',
         'App\Modules\Reconciliation\Console',
     ])
@@ -103,11 +121,12 @@ arch('controllers and commands leave queries and money to actions')
 
 arch('commands do not query models themselves')
     ->expect([
-        'App\Modules\Deposits\Console',
+        'App\Modules\Webhooks\Console',
         'App\Modules\Notifications\Console',
         'App\Modules\Reconciliation\Console',
     ])
     ->not->toUse([
+        'App\Modules\Webhooks\Models',
         'App\Modules\Deposits\Models',
         'App\Modules\Notifications\Models',
         'App\Modules\Ledger\Models',
@@ -124,4 +143,5 @@ arch('actions do not depend on the HTTP layer')
         'App\Modules\Ledger\Http',
         'App\Modules\Transfers\Http',
         'App\Modules\Deposits\Http',
+        'App\Modules\Webhooks\Http',
     ]);

@@ -2,7 +2,7 @@
 
 namespace Tests\Support\Concurrency;
 
-use App\Modules\Deposits\Actions\ReceivePaymentXEvent;
+use App\Modules\Webhooks\Actions\ReceivePaymentXEvent;
 use Throwable;
 
 /**

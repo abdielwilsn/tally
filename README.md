@@ -143,7 +143,8 @@ The application is a modular monolith. Each folder in `app/Modules` owns its rou
 | Customers | Customer records | nothing |
 | Wallets | Wallets, balances and transaction history | Customers, Ledger |
 | Transfers | Transfer rules and idempotency | Wallets, Ledger, Notifications |
-| Deposits | PaymentX webhooks | Wallets, Ledger, Notifications |
+| Webhooks | Checks, records and recovers PaymentX events, then passes each to its handler | nothing |
+| Deposits | Handles deposit events: validates them and credits the wallet once | Wallets, Ledger, Notifications, Webhooks |
 | Notifications | Outbox, delivery and the simulated provider | reads transactions only |
 | Reconciliation | Read-only consistency checks | reads all tables through SQL |
 
@@ -287,10 +288,12 @@ A transfer refused for insufficient funds is not stored, so the same reference c
 
 ### Webhooks
 
-[`ReceivePaymentXEvent`](app/Modules/Deposits/Actions/ReceivePaymentXEvent.php) works in two steps:
+[`ReceivePaymentXEvent`](app/Modules/Webhooks/Actions/ReceivePaymentXEvent.php) works in two steps:
 
 1. **Record the event** and commit it, so a crash later still leaves a trace.
-2. **Decide it once**, in a second transaction that locks the event and credits the wallet. Either both the credit and the outcome are saved, or neither is.
+2. **Decide it once**, in a second transaction that locks the event and runs the handler for its type. For `deposit.success` that is [`CreditPaymentXDeposit`](app/Modules/Deposits/Actions/CreditPaymentXDeposit.php), which credits the wallet. Either both the credit and the outcome are saved, or neither is.
+
+The Webhooks module never calls Deposits. A new event type needs a class that implements [`PaymentXEventHandler`](app/Modules/Webhooks/Handling/PaymentXEventHandler.php), tagged in its module's service provider. An event type without a handler is recorded as `ignored`.
 
 If the app crashes between the steps, the event stays `received`. PaymentX's next delivery finishes it, or `paymentx:reprocess-stuck` does. A different event ID for a deposit that was already credited is marked `duplicate`. The same reference with a different amount or wallet is `rejected`.
 
@@ -439,6 +442,7 @@ These are plans. None of them has been load-tested.
 
 - Deposits run one at a time because they share one clearing account.
 - There is no reversal or refund. Correcting a mistake needs a new transaction type.
+- `webhook_events` can only link to a deposit, and some of its reasons are about deposits. Another event type that moves money needs a more general link and an updated reconciliation check.
 - A rejected event is final. If its wallet is created later, PaymentX must send a new event ID.
 - There is no rate limiting, and only webhooks have their own size limit.
 - Timestamps are stored to the second. Ordering uses entry IDs, so it is not affected.

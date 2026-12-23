@@ -1,8 +1,8 @@
 <?php
 
 use App\Modules\Deposits\Models\Deposit;
-use App\Modules\Deposits\Models\WebhookEvent;
 use App\Modules\Wallets\Models\Wallet;
+use App\Modules\Webhooks\Models\WebhookEvent;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
 use Tests\Support\Concurrency\DeliverPaymentXEvent;
