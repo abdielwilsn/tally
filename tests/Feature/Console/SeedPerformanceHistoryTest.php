@@ -5,8 +5,7 @@ use Illuminate\Support\Facades\DB;
 
 it('generates a consistent history with transfers, deposits and opening balances', function () {
     $this->artisan('perf:seed-history', ['--wallets' => 10, '--transactions' => 300])
-        ->expectsOutputToContain('Transactions whose entries do not balance')
-        ->doesntExpectOutputToContain('FAILED')
+        ->expectsOutput('Reconciliation: consistent, no discrepancies.')
         ->assertSuccessful();
 
     // The deferred "debits equal credits" trigger only fires at COMMIT, which the test
@@ -19,7 +18,8 @@ it('generates a consistent history with transfers, deposits and opening balances
         ->and(DB::table('transactions')->where('type', 'opening_balance')->count())->toBe(10)
         ->and(DB::table('transfers')->count() + DB::table('deposits')->count())->toBe(290)
         ->and(DB::table('transfers')->count())->toBeGreaterThan(0)
-        ->and(DB::table('deposits')->count())->toBeGreaterThan(0);
+        ->and(DB::table('deposits')->count())->toBeGreaterThan(0)
+        ->and(DB::table('webhook_events')->where('status', 'processed')->count())->toBe(DB::table('deposits')->count());
 });
 
 it('sorts the history in the order balances changed, with no customer ever overdrawn', function () {

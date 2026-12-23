@@ -45,12 +45,8 @@ The 10x run used `--wallets=10000 --transactions=1000000` with the labels `large
   - each opening balance covers all of that wallet's later debits, so no customer balance is ever negative;
   - entries are inserted in chronological order;
   - `balance_after` is the running sum for each account.
-- **Verified afterwards:** the command checks the whole ledger and fails on any discrepancy:
-  - transactions that don't balance;
-  - account balances that don't equal credits minus debits;
-  - broken `balance_after` chains;
-  - negative customer balances;
-  - transfers and deposits without their records.
+- **Records:** each deposit also gets the processed PaymentX webhook event that credited it.
+- **Verified afterwards:** the command runs the same read-only reconciliation as `php artisan ledger:reconcile` over the whole ledger, and fails on any discrepancy.
 
   The same seed always produces the same data.
 

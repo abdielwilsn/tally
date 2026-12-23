@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Modules\Reconciliation\Actions\GenerateReconciliationReport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
@@ -21,8 +22,9 @@ use Illuminate\Support\Facades\DB;
  *     and balance_after is the running sum per account in that order.
  *   - Stored balances are set to credits minus debits.
  *
- * The result is then verified independently, and the command fails if any
- * check finds a discrepancy. Same --seed, same data.
+ * The result is then checked with the same read-only reconciliation as
+ * ledger:reconcile, and the command fails if it finds any discrepancy.
+ * Same --seed, same data.
  */
 class SeedPerformanceHistory extends Command
 {
@@ -38,7 +40,7 @@ class SeedPerformanceHistory extends Command
     /** Share of non-opening transactions that are PaymentX deposits; the rest are transfers. */
     private const float DEPOSIT_SHARE = 0.2;
 
-    public function handle(): int
+    public function handle(GenerateReconciliationReport $generateReconciliationReport): int
     {
         if ($this->laravel->isProduction()) {
             $this->error('Refusing to generate synthetic financial data in production.');
@@ -65,7 +67,7 @@ class SeedPerformanceHistory extends Command
 
         $this->info(sprintf('Generated and committed in %.1fs.', microtime(true) - $startedAt));
 
-        return $this->verify() ? self::SUCCESS : self::FAILURE;
+        return $this->verify($generateReconciliationReport) ? self::SUCCESS : self::FAILURE;
     }
 
     private function generate(int $wallets, int $moves, int $months, float $hotShare, int $seed): void
@@ -222,76 +224,47 @@ class SeedPerformanceHistory extends Command
             FROM perf_transactions t, perf_params p WHERE t.type = 'deposit'
             SQL);
 
+        // Every real deposit was credited by a processed PaymentX webhook event. The payload hash is
+        // computed over the same canonical JSON (keys sorted at every level) that ReceivePaymentXEvent hashes.
+        DB::insert(<<<'SQL'
+            INSERT INTO webhook_events (id, provider, event_id, event_type, payload, payload_hash, status,
+                                        deposit_transaction_id, delivery_count, received_at, processed_at, created_at, updated_at)
+            SELECT uuidv7(), 'paymentx', event.event_id, 'deposit.success', event.canonical::jsonb,
+                   encode(sha256(convert_to(event.canonical, 'UTF8')), 'hex'), 'processed',
+                   event.transaction_id, 1, event.created_at, event.created_at, event.created_at, event.created_at
+            FROM (
+                SELECT t.id AS transaction_id, t.created_at, 'evt-perf-' || p.run || '-' || t.ord AS event_id,
+                       format('{"data":{"amount":%s,"currency":"NGN","reference":"PERF-%s-%s","status":"successful","walletId":"%s"},"eventId":"evt-perf-%s-%s","eventType":"deposit.success"}',
+                              t.amount, p.run, t.ord, t.destination_wallet_id, p.run, t.ord) AS canonical
+                FROM perf_transactions t, perf_params p
+                WHERE t.type = 'deposit'
+            ) event
+            SQL);
+
         // ON COMMIT DROP would also remove them, but only when the outermost transaction commits.
         DB::statement('DROP TABLE perf_entries, perf_transactions, perf_moves, perf_wallets, perf_params');
     }
 
     /**
-     * Independent checks over the whole ledger, not just the rows generated.
+     * Reconcile the whole ledger, not just the rows generated, with the same
+     * read-only report as ledger:reconcile.
      */
-    private function verify(): bool
+    private function verify(GenerateReconciliationReport $generateReconciliationReport): bool
     {
-        $credit = "CASE WHEN direction = 'credit' THEN amount ELSE -amount END";
+        $report = $generateReconciliationReport->handle(limit: 5);
 
-        $checks = [
-            'Transactions whose entries do not balance' => <<<'SQL'
-                SELECT count(*) AS count FROM transactions t
-                LEFT JOIN (
-                    SELECT transaction_id, count(*) AS entries,
-                           sum(amount) FILTER (WHERE direction = 'debit') AS debits,
-                           sum(amount) FILTER (WHERE direction = 'credit') AS credits
-                    FROM ledger_entries GROUP BY transaction_id
-                ) e ON e.transaction_id = t.id
-                WHERE e.entries IS NULL OR e.entries < 2 OR e.debits <> e.credits OR e.debits <> t.amount
-                SQL,
-            'Accounts whose balance is not credits minus debits' => <<<SQL
-                SELECT count(*) AS count FROM ledger_accounts a
-                LEFT JOIN (SELECT ledger_account_id, sum({$credit}) AS net FROM ledger_entries GROUP BY ledger_account_id) e
-                    ON e.ledger_account_id = a.id
-                WHERE a.balance <> coalesce(e.net, 0)
-                SQL,
-            'Entries whose balance_after breaks the running sum' => <<<SQL
-                SELECT count(*) AS count FROM (
-                    SELECT balance_after, sum({$credit}) OVER (PARTITION BY ledger_account_id ORDER BY id) AS running
-                    FROM ledger_entries
-                ) e WHERE balance_after <> running
-                SQL,
-            'Customer entries leaving a negative balance' => <<<'SQL'
-                SELECT count(*) AS count FROM ledger_entries e
-                JOIN ledger_accounts a ON a.id = e.ledger_account_id
-                WHERE a.kind = 'customer_wallet' AND e.balance_after < 0
-                SQL,
-            'Transfer transactions without a transfer record' => <<<'SQL'
-                SELECT count(*) AS count FROM transactions t
-                LEFT JOIN transfers r ON r.transaction_id = t.id
-                WHERE t.type = 'transfer' AND r.transaction_id IS NULL
-                SQL,
-            'Deposit transactions without a deposit record' => <<<'SQL'
-                SELECT count(*) AS count FROM transactions t
-                LEFT JOIN deposits d ON d.transaction_id = t.id
-                WHERE t.type = 'deposit' AND d.transaction_id IS NULL
-                SQL,
-        ];
-
-        $rows = [];
-        $consistent = true;
-
-        foreach ($checks as $label => $sql) {
-            $count = (int) DB::selectOne($sql)->count;
-            $consistent = $consistent && $count === 0;
-            $rows[] = [$label, $count, $count === 0 ? 'ok' : 'FAILED'];
-        }
-
-        $this->table(['Consistency check', 'Discrepancies', 'Result'], $rows);
-
-        $this->table(['Table', 'Rows'], collect(['customers', 'wallets', 'transactions', 'ledger_entries', 'transfers', 'deposits'])
+        $this->table(['Table', 'Rows'], collect(['customers', 'wallets', 'transactions', 'ledger_entries', 'transfers', 'deposits', 'webhook_events'])
             ->map(fn (string $table): array => [$table, number_format(DB::table($table)->count())])
             ->all());
 
-        if (! $consistent) {
-            $this->error('The ledger is inconsistent.');
+        if ($report->isConsistent()) {
+            $this->info('Reconciliation: consistent, no discrepancies.');
+
+            return true;
         }
 
-        return $consistent;
+        $this->error("Reconciliation found {$report->discrepancyCount()} discrepancy(ies). Run `php artisan ledger:reconcile` for details.");
+
+        return false;
     }
 }

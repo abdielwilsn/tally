@@ -12,7 +12,7 @@
 |   Customers  knows nothing about other modules
 |   Wallets    -> Customers, Ledger (opens each wallet's ledger account)
 |   Transfers, Deposits -> Wallets, Ledger, Notifications
-|   Reconciliation      -> Wallets, Ledger (read-only)
+|   Reconciliation      -> reads every module's tables through SQL, read-only
 |
 | Only the Ledger module may move money: Transfers and Deposits validate
 | their own business rules and then hand off to the Ledger.
