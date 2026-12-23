@@ -13,6 +13,9 @@
     "tags": [
         {
             "name": "Wallet"
+        },
+        {
+            "name": "Webhooks"
         }
     ],
     "paths": {
@@ -56,6 +59,167 @@
                     },
                     "404": {
                         "$ref": "#/components/responses/NotFound"
+                    }
+                }
+            }
+        },
+        "/webhooks/paymentx": {
+            "post": {
+                "operationId": "webhooks.paymentx",
+                "description": "The raw body must be signed with HMAC-SHA256 using the shared secret, and the hex\ndigest sent in `X-PaymentX-Signature` (generate one with `php artisan paymentx:sign`).\nA missing or invalid signature returns `401`; nothing is recorded.\n\nEvery signed event is recorded with its outcome in `data.status`:\n`processed` (wallet credited), `duplicate` (that deposit reference was already\ncredited), `ignored` (event type other than `deposit.success`) \u2014 all `200` \u2014 or\n`rejected` with a `reason`: `422` for `invalid_payload`, `deposit_not_successful`,\n`unsupported_currency` or `wallet_not_found`, and `409` for\n`conflicting_deposit_details`. Redelivering an event returns its recorded outcome\nand never credits twice. Reusing an event ID with a different payload returns `409`.",
+                "summary": "Receive a PaymentX event",
+                "tags": [
+                    "Webhooks"
+                ],
+                "parameters": [
+                    {
+                        "name": "X-PaymentX-Signature",
+                        "in": "header",
+                        "required": true,
+                        "description": "Hex HMAC-SHA256 of the raw request body.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/PaymentXWebhookRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Event recorded: processed, duplicate or ignored.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "eventId": {
+                                                    "type": "string"
+                                                },
+                                                "status": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "processed",
+                                                        "duplicate",
+                                                        "ignored"
+                                                    ]
+                                                },
+                                                "reason": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "depositTransactionId": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "deliveryCount": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "eventId",
+                                                "status",
+                                                "reason",
+                                                "depositTransactionId",
+                                                "deliveryCount"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "$ref": "#/components/responses/WebhookEventIdReused"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    },
+                    "401": {
+                        "description": "Missing or invalid signature. Nothing is recorded.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "code": {
+                                            "type": "string",
+                                            "const": "invalid_signature"
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "code"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Body larger than PAYMENTX_WEBHOOK_MAX_BYTES.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "code": {
+                                            "type": "string",
+                                            "const": "payload_too_large"
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "code"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "No webhook secret configured: every webhook is refused.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "code": {
+                                            "type": "string",
+                                            "const": "webhook_not_configured"
+                                        }
+                                    },
+                                    "required": [
+                                        "message",
+                                        "code"
+                                    ]
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -328,6 +492,54 @@
                 ],
                 "title": "CustomerResource"
             },
+            "PaymentXWebhookRequest": {
+                "type": "object",
+                "description": "Validates only the envelope needed to record the event. The deposit\ndetails inside `data` are checked while processing, so a signed event\nwith bad details is still recorded with the reason it was rejected.",
+                "properties": {
+                    "eventId": {
+                        "type": "string",
+                        "description": "PaymentX's unique ID for this event.",
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:\\-]*$",
+                        "maxLength": 100
+                    },
+                    "eventType": {
+                        "type": "string",
+                        "description": "Only \"deposit.success\" credits a wallet; other types are acknowledged and ignored.",
+                        "maxLength": 100
+                    },
+                    "data": {
+                        "type": "object",
+                        "properties": {
+                            "reference": {
+                                "type": "string",
+                                "description": "The provider's reference for the underlying deposit; credited at most once."
+                            },
+                            "walletId": {
+                                "type": "string",
+                                "description": "UUID of the wallet to credit."
+                            },
+                            "amount": {
+                                "type": "string",
+                                "description": "Amount in kobo, as a JSON integer."
+                            },
+                            "currency": {
+                                "type": "string",
+                                "description": "Must be \"NGN\"."
+                            },
+                            "status": {
+                                "type": "string",
+                                "description": "Must be \"successful\"."
+                            }
+                        }
+                    }
+                },
+                "required": [
+                    "eventId",
+                    "eventType",
+                    "data"
+                ],
+                "title": "PaymentXWebhookRequest"
+            },
             "StoreCustomerRequest": {
                 "type": "object",
                 "properties": {
@@ -479,6 +691,56 @@
                     "createdAt"
                 ],
                 "title": "WalletResource"
+            },
+            "WebhookEventResource": {
+                "type": "object",
+                "properties": {
+                    "eventId": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": [
+                            "received",
+                            "processed",
+                            "duplicate",
+                            "rejected",
+                            "ignored"
+                        ]
+                    },
+                    "reason": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "enum": [
+                            "unsupported_event_type",
+                            "invalid_payload",
+                            "deposit_not_successful",
+                            "unsupported_currency",
+                            "wallet_not_found",
+                            "conflicting_deposit_details",
+                            null
+                        ]
+                    },
+                    "depositTransactionId": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "deliveryCount": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "eventId",
+                    "status",
+                    "reason",
+                    "depositTransactionId",
+                    "deliveryCount"
+                ],
+                "title": "WebhookEventResource"
             }
         },
         "responses": {
@@ -589,6 +851,36 @@
                                     "description": "Stable machine-readable error code.",
                                     "enum": [
                                         "transfer_reference_conflict"
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "message",
+                                "code"
+                            ]
+                        }
+                    }
+                }
+            },
+            "WebhookEventIdReused": {
+                "description": "Webhook Event Id Reused",
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "properties": {
+                                "message": {
+                                    "type": "string",
+                                    "description": "Human-readable explanation.",
+                                    "examples": [
+                                        "This event ID was already received with a different payload."
+                                    ]
+                                },
+                                "code": {
+                                    "type": "string",
+                                    "description": "Stable machine-readable error code.",
+                                    "enum": [
+                                        "webhook_event_id_reused"
                                     ]
                                 }
                             },

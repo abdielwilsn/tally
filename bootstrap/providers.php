@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Customers\CustomersServiceProvider;
+use App\Modules\Deposits\DepositsServiceProvider;
 use App\Modules\Transfers\TransfersServiceProvider;
 use App\Modules\Wallets\WalletsServiceProvider;
 use App\Providers\AppServiceProvider;
@@ -10,4 +11,5 @@ return [
     CustomersServiceProvider::class,
     WalletsServiceProvider::class,
     TransfersServiceProvider::class,
+    DepositsServiceProvider::class,
 ];
