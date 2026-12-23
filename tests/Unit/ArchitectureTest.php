@@ -86,6 +86,35 @@ arch('a module\'s HTTP layer is private to that module')
     ->and('App\Modules\Transfers\Http')->toOnlyBeUsedIn('App\Modules\Transfers')
     ->and('App\Modules\Deposits\Http')->toOnlyBeUsedIn('App\Modules\Deposits');
 
+arch('controllers and commands leave queries and money to actions')
+    ->expect([
+        'App\Modules\Customers\Http\Controllers',
+        'App\Modules\Wallets\Http\Controllers',
+        'App\Modules\Transfers\Http\Controllers',
+        'App\Modules\Deposits\Http\Controllers',
+        'App\Modules\Deposits\Console',
+        'App\Modules\Notifications\Console',
+        'App\Modules\Reconciliation\Console',
+    ])
+    ->not->toUse([
+        'Illuminate\Support\Facades\DB',
+        'App\Modules\Ledger\LedgerPoster',
+    ]);
+
+arch('commands do not query models themselves')
+    ->expect([
+        'App\Modules\Deposits\Console',
+        'App\Modules\Notifications\Console',
+        'App\Modules\Reconciliation\Console',
+    ])
+    ->not->toUse([
+        'App\Modules\Deposits\Models',
+        'App\Modules\Notifications\Models',
+        'App\Modules\Ledger\Models',
+        'App\Modules\Transfers\Models',
+        'App\Modules\Wallets\Models',
+    ]);
+
 arch('actions do not depend on the HTTP layer')
     ->expect('App\Modules')
     ->not->toUse('Illuminate\Http\Request')

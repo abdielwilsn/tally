@@ -2,8 +2,7 @@
 
 namespace App\Modules\Notifications\Console;
 
-use App\Modules\Notifications\Enums\NotificationStatus;
-use App\Modules\Notifications\Models\Notification;
+use App\Modules\Notifications\Actions\ResetFailedNotifications;
 use Illuminate\Console\Command;
 
 /**
@@ -17,19 +16,11 @@ class RetryFailedNotifications extends Command
 
     protected $description = 'Return failed notifications to pending with a fresh set of attempts';
 
-    public function handle(): int
+    public function handle(ResetFailedNotifications $resetFailedNotifications): int
     {
         $notificationId = $this->argument('id');
 
-        $retried = Notification::query()
-            ->where('status', NotificationStatus::Failed)
-            ->when(is_string($notificationId), fn ($query) => $query->whereKey($notificationId))
-            ->update([
-                'status' => NotificationStatus::Pending,
-                'attempts' => 0,
-                'failed_at' => null,
-                'next_attempt_at' => now(),
-            ]);
+        $retried = $resetFailedNotifications->handle($notificationId);
 
         if ($retried === 0) {
             $this->warn(is_string($notificationId) ? "No failed notification with ID {$notificationId}." : 'No failed notifications.');

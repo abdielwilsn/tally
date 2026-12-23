@@ -2,11 +2,8 @@
 
 namespace App\Modules\Deposits\Console;
 
-use App\Modules\Deposits\Actions\ReceivePaymentXEvent;
-use App\Modules\Deposits\Enums\WebhookEventStatus;
-use App\Modules\Deposits\Models\WebhookEvent;
+use App\Modules\Deposits\Actions\ReprocessStuckEvents;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
@@ -27,16 +24,11 @@ class ReprocessStuckPaymentXEvents extends Command
 
     protected $description = 'Decide PaymentX events left in "received" by a crash during processing';
 
-    public function handle(ReceivePaymentXEvent $receivePaymentXEvent): int
+    public function handle(ReprocessStuckEvents $reprocessStuckEvents): int
     {
         $olderThanMinutes = max(1, (int) $this->option('older-than'));
 
-        $stuckEventIds = WebhookEvent::query()
-            ->where('status', WebhookEventStatus::Received)
-            ->where('received_at', '<=', now()->subMinutes($olderThanMinutes))
-            ->orderBy('received_at')
-            ->limit(max(1, (int) $this->option('limit')))
-            ->pluck('event_id');
+        $stuckEventIds = $reprocessStuckEvents->find($olderThanMinutes, limit: max(1, (int) $this->option('limit')));
 
         if ($stuckEventIds->isEmpty()) {
             $this->info("No PaymentX events stuck for {$olderThanMinutes}+ minutes.");
@@ -53,26 +45,15 @@ class ReprocessStuckPaymentXEvents extends Command
         $rows = [];
         $failures = 0;
 
-        foreach ($stuckEventIds as $eventId) {
-            try {
-                $event = $receivePaymentXEvent->process($eventId);
-                $rows[] = [$eventId, $event->status->value, $event->outcome_reason->value ?? ''];
-
-                Log::info('Reprocessed a stuck PaymentX event.', [
-                    'event_id' => $eventId,
-                    'status' => $event->status->value,
-                    'deposit_transaction_id' => $event->deposit_transaction_id,
-                ]);
-            } catch (Throwable $exception) {
+        foreach ($reprocessStuckEvents->handle($stuckEventIds) as ['eventId' => $eventId, 'result' => $result]) {
+            if ($result instanceof Throwable) {
                 $failures++;
-                $rows[] = [$eventId, 'failed', $exception::class];
+                $rows[] = [$eventId, 'failed', $result::class];
 
-                // One bad event must not stop the others; it stays "received" for the next run.
-                Log::error('Failed to reprocess a stuck PaymentX event.', [
-                    'event_id' => $eventId,
-                    'exception' => $exception,
-                ]);
+                continue;
             }
+
+            $rows[] = [$eventId, $result->status->value, $result->outcome_reason->value ?? ''];
         }
 
         $this->table(['Event ID', 'Outcome', 'Reason'], $rows);
