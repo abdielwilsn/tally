@@ -1,5 +1,8 @@
 <?php
 
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Modules\Customers\Models\Customer;
 
 it('creates a customer and returns 201', function () {
@@ -27,6 +30,18 @@ it('returns 409 when the email is already registered in any letter case', functi
         'message' => 'A customer with this email address already exists.',
         'code' => 'customer_email_taken',
     ]);
+    $this->assertDatabaseCount('customers', 1);
+});
+
+it('does not blame the email when a different unique index refuses the customer', function () {
+    Exceptions::fake();
+    DB::statement('CREATE UNIQUE INDEX customers_name_unique ON customers (name)');
+    Customer::factory()->create(['name' => 'Ada Obi', 'email' => 'ada@example.test']);
+
+    $response = $this->postJson('/customers', ['name' => 'Ada Obi', 'email' => 'other@example.test']);
+
+    $response->assertInternalServerError()->assertJsonPath('code', 'server_error');
+    Exceptions::assertReported(fn (UniqueConstraintViolationException $exception): bool => $exception->index === 'customers_name_unique');
     $this->assertDatabaseCount('customers', 1);
 });
 

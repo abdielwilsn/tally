@@ -10,6 +10,8 @@ use Modules\Customers\Models\Customer;
 
 class CreateCustomer
 {
+    private const string UNIQUE_EMAIL_INDEX = 'customers_email_lower_unique';
+
     /**
      * Register a customer.
      *
@@ -28,7 +30,12 @@ class CreateCustomer
                 'name' => trim($name),
                 'email' => Str::lower(trim($email)),
             ]));
-        } catch (UniqueConstraintViolationException) {
+        } catch (UniqueConstraintViolationException $uniqueConstraintViolation) {
+            // Only the email index means the email is taken. Any other clash is a real bug, so let it surface.
+            if ($uniqueConstraintViolation->index !== self::UNIQUE_EMAIL_INDEX) {
+                throw $uniqueConstraintViolation;
+            }
+
             throw new CustomerEmailAlreadyRegistered;
         }
     }
