@@ -1,0 +1,77 @@
+# Runs the whole application locally: docker compose up --build
+name: tally
+
+x-app: &app
+  build: .
+  image: tally-app
+  init: true
+  # Everything else comes from the image's .env. Don't set DB_DATABASE here: it would
+  # override phpunit.xml, and running the tests would wipe this database.
+  environment: &app-environment
+    DB_HOST: database
+    LOG_STACK: stderr
+
+x-after-migrations: &after-migrations
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+services:
+  database:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: tally
+      # No password: the database is only reachable from the containers in this file.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    configs:
+      - source: create-test-database
+        target: /docker-entrypoint-initdb.d/create-test-database.sql
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      # Over TCP, because the server only accepts that once its first-time setup is done.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=postgres, --dbname=tally]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    <<: *app
+    command: php artisan migrate --force
+    depends_on:
+      database:
+        condition: service_healthy
+
+  api:
+    <<: [*app, *after-migrations]
+    # The server behind "artisan serve", run directly: that command parses the server's
+    # output and stops when a JSON log line contains text it doesn't expect.
+    command: sh -c "cd public && exec php -q -S 0.0.0.0:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php"
+    environment:
+      <<: *app-environment
+      # Several processes, so that requests really run at the same time.
+      PHP_CLI_SERVER_WORKERS: 4
+    ports:
+      # Only this computer can connect, because the API has no authentication of its own.
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:8000/health]
+      interval: 10s
+      timeout: 6s
+      start_period: 10s
+
+  worker:
+    <<: [*app, *after-migrations]
+    command: php artisan queue:work
+
+  scheduler:
+    <<: [*app, *after-migrations]
+    command: php artisan schedule:work
+
+configs:
+  create-test-database:
+    content: CREATE DATABASE tally_test;
+
+volumes:
+  database:

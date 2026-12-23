@@ -19,6 +19,36 @@ Built with Laravel 13, PHP 8.5 and PostgreSQL. All amounts are whole numbers of 
 
 ## Setup
 
+Use Docker to try it out, or install it directly to work on it.
+
+### With Docker
+
+**You need** Docker with Compose 2.23.1 or newer. PHP, PostgreSQL and a `.env` file are not needed.
+
+```bash
+docker compose up --build
+```
+
+This builds one image, starts PostgreSQL 19, runs the migrations, then starts the API on http://localhost:8000, the queue worker and the scheduler. If port 8000 is taken, put `APP_PORT=8080` before the command and use that port in the examples.
+
+In another terminal, add demo data. This prints the wallet IDs you need for the [examples](#examples):
+
+```bash
+docker compose exec api php artisan db:seed
+```
+
+Run any other `php artisan` command from this README the same way: `docker compose exec api php artisan …`. This includes the tests, which use their own database:
+
+```bash
+docker compose exec api php artisan test
+```
+
+`docker compose logs -f` shows the logs. `docker compose down` stops everything and keeps the data, and `docker compose down --volumes` deletes it too.
+
+The app key and webhook secret are generated while the image is built, so none is stored in the repository. This setup is for local use only. See [Production readiness](#production-readiness) for what a real deployment needs.
+
+### Without Docker
+
 **You need** PHP 8.5 with `pdo_pgsql`, Composer 2 and a running PostgreSQL server. It was developed on PostgreSQL 19.
 
 1. Create the application and test databases:
@@ -52,7 +82,7 @@ Built with Laravel 13, PHP 8.5 and PostgreSQL. All amounts are whole numbers of 
    php artisan db:seed
    ```
 
-### Running it
+### Running it without Docker
 
 Run each of these in its own terminal:
 
@@ -392,7 +422,7 @@ A failed check should return 404, so that callers can't discover which wallets e
 
 **One ID per request.** The `X-Correlation-ID` in the response is also on every log line for that request, on the ledger transaction or webhook event it created, and on its notifications, including later retries.
 
-**Structured logs.** Each line of `storage/logs/laravel.log` is one JSON object. Set `LOG_STACK=stderr` to send them to a container platform instead. A completed transfer looks like this, without its timestamp fields:
+**Structured logs.** Each line of `storage/logs/laravel.log` is one JSON object. Set `LOG_STACK=stderr` to send them to a container platform instead, as the Docker setup does. A completed transfer looks like this, without its timestamp fields:
 
 ```json
 {"message":"Completed a transfer.","context":{"transaction_id":"01a2…","reference":"TRF-2026-00001","source_wallet_id":"01a2…","destination_wallet_id":"01a2…"},"level_name":"INFO","extra":{"correlation_id":"01a2…"}}
@@ -402,6 +432,12 @@ To follow one request:
 
 ```bash
 grep 'the-correlation-id' storage/logs/laravel.log
+```
+
+With Docker, this searches the API, worker and scheduler together:
+
+```bash
+docker compose logs | grep 'the-correlation-id'
 ```
 
 | Logged | Level |
@@ -490,9 +526,8 @@ These are plans. None of them has been load-tested.
 
 **Not finished, in the order I would fix them**
 
-1. **There is no Docker Compose file.** Setup needs PHP and PostgreSQL installed.
-2. **A reused webhook event ID is only in the logs.** If it arrives with different data it is refused with a 409, but the second payload is not saved.
-3. **Deposits finished by `paymentx:reprocess-stuck` have no correlation ID of their own.** The webhook event that links to them has it.
+1. **A reused webhook event ID is only in the logs.** If it arrives with different data it is refused with a 409, but the second payload is not saved.
+2. **Deposits finished by `paymentx:reprocess-stuck` have no correlation ID of their own.** The webhook event that links to them has it.
 
 **Known weaknesses**
 

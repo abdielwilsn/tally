@@ -1,0 +1,23 @@
+# Never copy local secrets into the image.
+.env
+.env.*
+!.env.example
+auth.json
+
+.git
+.github
+.agents
+.claude
+.junie
+.idea
+.vscode
+node_modules
+vendor
+.phpunit.cache
+.phpunit.result.cache
+bootstrap/cache/*.php
+storage/logs/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/testing/*
+storage/framework/views/*
