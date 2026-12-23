@@ -21,14 +21,14 @@ class WalletTransactionController extends Controller
      * for money in. Pages are cursor-based: pass `meta.nextCursor` as `cursor` to get the
      * next page, keeping the same filters. `nextCursor` is null on the last page.
      */
-    public function index(ListWalletTransactionsRequest $request, Wallet $wallet, WalletTransactionHistory $history): AnonymousResourceCollection
+    public function index(ListWalletTransactionsRequest $request, Wallet $wallet, WalletTransactionHistory $walletTransactionHistory): AnonymousResourceCollection
     {
-        $page = $history->page($wallet->load('ledgerAccount'), $request->filters());
+        $historyPage = $walletTransactionHistory->fetchPage($wallet->load('ledgerAccount'), $request->filters());
 
-        return TransactionHistoryEntryResource::collection($page->entries)->additional([
+        return TransactionHistoryEntryResource::collection($historyPage->entries)->additional([
             'meta' => [
-                'nextCursor' => $page->nextCursor,
-                'limit' => $page->limit,
+                'nextCursor' => $historyPage->nextCursor,
+                'limit' => $historyPage->limit,
             ],
         ]);
     }

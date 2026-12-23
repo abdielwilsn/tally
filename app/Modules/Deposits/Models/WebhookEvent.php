@@ -36,11 +36,11 @@ class WebhookEvent extends Model
     /**
      * Record the decision for this event. Called once, while the row is locked.
      */
-    public function recordOutcome(WebhookEventStatus $status, ?WebhookOutcomeReason $reason = null, ?string $depositTransactionId = null): void
+    public function recordOutcome(WebhookEventStatus $status, ?WebhookOutcomeReason $outcomeReason = null, ?string $depositTransactionId = null): void
     {
         $this->forceFill([
             'status' => $status,
-            'outcome_reason' => $reason,
+            'outcome_reason' => $outcomeReason,
             'deposit_transaction_id' => $depositTransactionId,
             'processed_at' => now(),
         ])->save();

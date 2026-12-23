@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\DB;
 
 class RecordOpeningBalance
 {
-    public function __construct(private LedgerPoster $ledger) {}
+    public function __construct(private LedgerPoster $ledgerPoster) {}
 
     /**
      * Fund an account from the opening-balance system account.
@@ -21,10 +21,10 @@ class RecordOpeningBalance
      */
     public function handle(string $ledgerAccountId, int $amount): Transaction
     {
-        return DB::transaction(fn (): Transaction => $this->ledger->post(
+        return DB::transaction(fn (): Transaction => $this->ledgerPoster->postTransaction(
             TransactionType::OpeningBalance,
             $amount,
-            debitAccountId: LedgerAccount::system(SystemAccount::OpeningBalance)->id,
+            debitAccountId: LedgerAccount::findSystemAccount(SystemAccount::OpeningBalance)->id,
             creditAccountId: $ledgerAccountId,
         ));
     }

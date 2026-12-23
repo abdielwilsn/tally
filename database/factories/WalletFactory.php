@@ -39,10 +39,10 @@ class WalletFactory extends Factory
      * Fund the wallet with an opening balance, posted through the ledger so
      * the entries, balance and running balance are all consistent.
      */
-    public function withBalance(int $kobo): static
+    public function withBalance(int $balanceInKobo): static
     {
-        return $this->afterCreating(function (Wallet $wallet) use ($kobo): void {
-            app(RecordOpeningBalance::class)->handle($wallet->ledgerAccount->id, $kobo);
+        return $this->afterCreating(function (Wallet $wallet) use ($balanceInKobo): void {
+            app(RecordOpeningBalance::class)->handle($wallet->ledgerAccount->id, $balanceInKobo);
             $wallet->ledgerAccount->refresh();
         });
     }

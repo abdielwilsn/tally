@@ -11,7 +11,7 @@ class TransferReferenceConflict extends BusinessException
         parent::__construct('This reference was already used for a different transfer from the source wallet.');
     }
 
-    public function status(): int
+    public function httpStatus(): int
     {
         return 409;
     }

@@ -38,24 +38,24 @@ class ReconciliationDiscrepancySeeder extends Seeder
             throw new RuntimeException('Refusing to corrupt financial records in production.');
         }
 
-        $suffix = Str::lower(Str::random(6));
-        $customer = $createCustomer->handle('Reconciliation Demo', "reconciliation-{$suffix}@example.test");
+        $uniqueEmailSuffix = Str::lower(Str::random(6));
+        $customer = $createCustomer->handle('Reconciliation Demo', "reconciliation-{$uniqueEmailSuffix}@example.test");
 
         DB::transaction(function () use ($createWallet, $recordOpeningBalance, $customer): void {
-            $tampered = $createWallet->handle($customer);
-            $recordOpeningBalance->handle($tampered->ledgerAccount->id, 45000);
-            DB::table('ledger_accounts')->where('id', $tampered->ledgerAccount->id)->increment('balance', 5000);
+            $tamperedWallet = $createWallet->handle($customer);
+            $recordOpeningBalance->handle($tamperedWallet->ledgerAccount->id, 45000);
+            DB::table('ledger_accounts')->where('id', $tamperedWallet->ledgerAccount->id)->increment('balance', 5000);
 
-            $unrecordedDeposit = $createWallet->handle($customer);
-            $this->postOutsideTheApplication('deposit', 7500, SystemAccount::PaymentXClearing, $unrecordedDeposit);
+            $unrecordedDepositWallet = $createWallet->handle($customer);
+            $this->postOutsideTheApplication('deposit', 7500, SystemAccount::PaymentXClearing, $unrecordedDepositWallet);
 
-            $brokenRunningBalance = $createWallet->handle($customer);
-            $this->postOutsideTheApplication('opening_balance', 3000, SystemAccount::OpeningBalance, $brokenRunningBalance, balanceAfterError: 1000);
+            $brokenRunningBalanceWallet = $createWallet->handle($customer);
+            $this->postOutsideTheApplication('opening_balance', 3000, SystemAccount::OpeningBalance, $brokenRunningBalanceWallet, balanceAfterError: 1000);
 
             $this->command->table(['Discrepancy', 'Wallet'], [
-                ['Balance edited by +5,000 kobo outside the ledger', $tampered->id],
-                ['Deposit with no deposits record or webhook event', $unrecordedDeposit->id],
-                ['Entry with a balance_after 1,000 kobo too high', $brokenRunningBalance->id],
+                ['Balance edited by +5,000 kobo outside the ledger', $tamperedWallet->id],
+                ['Deposit with no deposits record or webhook event', $unrecordedDepositWallet->id],
+                ['Entry with a balance_after 1,000 kobo too high', $brokenRunningBalanceWallet->id],
             ]);
         });
 
@@ -67,19 +67,19 @@ class ReconciliationDiscrepancySeeder extends Seeder
      * buggy script or a manual SQL session might: correct debits, credits
      * and balances, but none of the records the application writes with it.
      */
-    private function postOutsideTheApplication(string $type, int $amount, SystemAccount $from, Wallet $to, int $balanceAfterError = 0): void
+    private function postOutsideTheApplication(string $transactionType, int $amount, SystemAccount $sourceSystemAccount, Wallet $destinationWallet, int $balanceAfterError = 0): void
     {
-        $source = LedgerAccount::system($from);
-        $destination = $to->ledgerAccount;
+        $sourceAccount = LedgerAccount::findSystemAccount($sourceSystemAccount);
+        $destinationAccount = $destinationWallet->ledgerAccount;
         $transactionId = (string) Str::uuid7();
         $now = now();
 
-        DB::table('transactions')->insert(['id' => $transactionId, 'type' => $type, 'amount' => $amount, 'created_at' => $now]);
+        DB::table('transactions')->insert(['id' => $transactionId, 'type' => $transactionType, 'amount' => $amount, 'created_at' => $now]);
         DB::table('ledger_entries')->insert([
-            ['transaction_id' => $transactionId, 'ledger_account_id' => $source->id, 'direction' => 'debit', 'amount' => $amount, 'balance_after' => $source->balance - $amount, 'created_at' => $now],
-            ['transaction_id' => $transactionId, 'ledger_account_id' => $destination->id, 'direction' => 'credit', 'amount' => $amount, 'balance_after' => $destination->balance + $amount + $balanceAfterError, 'created_at' => $now],
+            ['transaction_id' => $transactionId, 'ledger_account_id' => $sourceAccount->id, 'direction' => 'debit', 'amount' => $amount, 'balance_after' => $sourceAccount->balance - $amount, 'created_at' => $now],
+            ['transaction_id' => $transactionId, 'ledger_account_id' => $destinationAccount->id, 'direction' => 'credit', 'amount' => $amount, 'balance_after' => $destinationAccount->balance + $amount + $balanceAfterError, 'created_at' => $now],
         ]);
-        DB::table('ledger_accounts')->where('id', $source->id)->decrement('balance', $amount);
-        DB::table('ledger_accounts')->where('id', $destination->id)->increment('balance', $amount);
+        DB::table('ledger_accounts')->where('id', $sourceAccount->id)->decrement('balance', $amount);
+        DB::table('ledger_accounts')->where('id', $destinationAccount->id)->increment('balance', $amount);
     }
 }

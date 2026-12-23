@@ -19,7 +19,7 @@ it('queues every pending notification that is due', function () {
 it('skips notifications waiting out a backoff or already delivered', function () {
     ['debit' => $debit, 'credit' => $credit] = $this->pendingTransferNotifications();
     app(AttemptNotificationDelivery::class)->handle($debit->id);
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::DOWN);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::DOWN);
     app(AttemptNotificationDelivery::class)->handle($credit->id);
 
     $this->artisan('notifications:dispatch-due')->expectsOutput('Queued 0 due notification(s).')->assertSuccessful();

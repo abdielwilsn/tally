@@ -21,11 +21,11 @@ class InitiateTransfer
      * deadlock or serialization failure. Ordered locking makes deadlocks
      * between transfers unexpected; this is a safety net, not the mechanism.
      */
-    private const int ATTEMPTS = 3;
+    private const int MAX_TRANSACTION_ATTEMPTS = 3;
 
     public function __construct(
-        private LedgerPoster $ledger,
-        private RecordTransactionNotifications $notifications,
+        private LedgerPoster $ledgerPoster,
+        private RecordTransactionNotifications $recordTransactionNotifications,
     ) {}
 
     /**
@@ -44,37 +44,37 @@ class InitiateTransfer
             throw new InvalidArgumentException('A wallet cannot transfer to itself.');
         }
 
-        $requestHash = $this->requestHash($destinationWalletId, $amount);
+        $requestHash = $this->hashRequestDetails($destinationWalletId, $amount);
 
         try {
             return DB::transaction(
-                fn (): TransferOutcome => $this->transfer($sourceWalletId, $destinationWalletId, $amount, $reference, $requestHash),
-                self::ATTEMPTS,
+                fn (): TransferOutcome => $this->executeTransferOnce($sourceWalletId, $destinationWalletId, $amount, $reference, $requestHash),
+                self::MAX_TRANSACTION_ATTEMPTS,
             );
-        } catch (UniqueConstraintViolationException $violation) {
+        } catch (UniqueConstraintViolationException $uniqueConstraintViolation) {
             // Not expected while the source-account lock serializes transfers from a
             // wallet; the (source_wallet_id, reference) unique index is the backstop
             // if that ever changes. The losing transaction has already rolled back.
             // If no earlier transfer exists, the violation came from some other index:
             // a real bug, so let it surface instead of disguising it as a 409.
-            return $this->replay($sourceWalletId, $reference, $requestHash) ?? throw $violation;
+            return $this->findEarlierTransferOutcome($sourceWalletId, $reference, $requestHash) ?? throw $uniqueConstraintViolation;
         }
     }
 
-    private function transfer(string $sourceWalletId, string $destinationWalletId, int $amount, string $reference, string $requestHash): TransferOutcome
+    private function executeTransferOnce(string $sourceWalletId, string $destinationWalletId, int $amount, string $reference, string $requestHash): TransferOutcome
     {
-        $sourceAccountId = $this->ledgerAccountIdOf($sourceWalletId);
-        $destinationAccountId = $this->ledgerAccountIdOf($destinationWalletId);
+        $sourceAccountId = $this->ledgerAccountIdForWallet($sourceWalletId);
+        $destinationAccountId = $this->ledgerAccountIdForWallet($destinationWalletId);
 
         // Take the locks before looking for an earlier attempt: a concurrent
         // identical request waits here, then finds this one's committed transfer.
-        $this->ledger->lockAccounts([$sourceAccountId, $destinationAccountId]);
+        $this->ledgerPoster->lockAccounts([$sourceAccountId, $destinationAccountId]);
 
-        if ($replay = $this->replay($sourceWalletId, $reference, $requestHash)) {
-            return $replay;
+        if ($earlierTransferOutcome = $this->findEarlierTransferOutcome($sourceWalletId, $reference, $requestHash)) {
+            return $earlierTransferOutcome;
         }
 
-        $transaction = $this->ledger->post(
+        $ledgerTransaction = $this->ledgerPoster->postTransaction(
             TransactionType::Transfer,
             $amount,
             debitAccountId: $sourceAccountId,
@@ -82,22 +82,22 @@ class InitiateTransfer
         );
 
         $transfer = Transfer::query()->create([
-            'transaction_id' => $transaction->id,
+            'transaction_id' => $ledgerTransaction->id,
             'source_wallet_id' => $sourceWalletId,
             'destination_wallet_id' => $destinationWalletId,
             'reference' => $reference,
             'request_hash' => $requestHash,
         ]);
 
-        $this->notifications->handle($transaction, debitedWalletId: $sourceWalletId, creditedWalletId: $destinationWalletId);
+        $this->recordTransactionNotifications->handle($ledgerTransaction, debitedWalletId: $sourceWalletId, creditedWalletId: $destinationWalletId);
 
-        return new TransferOutcome($transfer->setRelation('transaction', $transaction), wasReplayed: false);
+        return new TransferOutcome($transfer->setRelation('transaction', $ledgerTransaction), wasReplayed: false);
     }
 
     /**
      * @throws ModelNotFoundException<Wallet>
      */
-    private function ledgerAccountIdOf(string $walletId): string
+    private function ledgerAccountIdForWallet(string $walletId): string
     {
         return Wallet::query()->with('ledgerAccount')->findOrFail($walletId)->ledgerAccount->id;
     }
@@ -107,30 +107,30 @@ class InitiateTransfer
      *
      * @throws TransferReferenceConflict when the reference was used with different details
      */
-    private function replay(string $sourceWalletId, string $reference, string $requestHash): ?TransferOutcome
+    private function findEarlierTransferOutcome(string $sourceWalletId, string $reference, string $requestHash): ?TransferOutcome
     {
-        $existing = Transfer::query()
+        $earlierTransfer = Transfer::query()
             ->with('transaction')
             ->where('source_wallet_id', $sourceWalletId)
             ->where('reference', $reference)
             ->first();
 
-        if ($existing === null) {
+        if ($earlierTransfer === null) {
             return null;
         }
 
-        if (! hash_equals($existing->request_hash, $requestHash)) {
+        if (! hash_equals($earlierTransfer->request_hash, $requestHash)) {
             throw new TransferReferenceConflict;
         }
 
-        return new TransferOutcome($existing, wasReplayed: true);
+        return new TransferOutcome($earlierTransfer, wasReplayed: true);
     }
 
     /**
      * Fingerprint of the details a retry must repeat exactly. The source wallet
      * and reference are the idempotency key itself, so they are not included.
      */
-    private function requestHash(string $destinationWalletId, int $amount): string
+    private function hashRequestDetails(string $destinationWalletId, int $amount): string
     {
         return hash('sha256', implode('|', [$destinationWalletId, $amount, 'NGN']));
     }

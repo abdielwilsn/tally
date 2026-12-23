@@ -36,7 +36,7 @@ function issue(ReconciliationReport $report, string $check): ?array
  */
 function postBareTransaction(TransactionType $type, int $amount, string $debitAccountId, string $creditAccountId): Transaction
 {
-    return DB::transaction(fn (): Transaction => app(LedgerPoster::class)->post($type, $amount, $debitAccountId, $creditAccountId));
+    return DB::transaction(fn (): Transaction => app(LedgerPoster::class)->postTransaction($type, $amount, $debitAccountId, $creditAccountId));
 }
 
 /**
@@ -93,7 +93,7 @@ it('reports a balance changed outside the ledger without correcting it', functio
     $report = reconcile();
 
     expect($report->wallets)->toBe([['walletId' => $source->id, 'recordedBalance' => 75000, 'expectedBalance' => 70000, 'difference' => 5000, 'status' => 'discrepancy']])
-        ->and($report->walletDiscrepancies)->toBe(1)
+        ->and($report->walletDiscrepancyCount)->toBe(1)
         ->and(collect($report->invariants)->firstWhere('invariant', 'all_balances_sum_to_zero'))->toMatchArray(['actual' => 5000, 'status' => 'discrepancy'])
         ->and($report->toArray()['status'])->toBe('discrepancies_found')
         ->and(DB::table('ledger_accounts')->where('wallet_id', $source->id)->value('balance'))->toBe(75000);
@@ -106,7 +106,7 @@ it('limits the wallet list to one wallet when asked', function () {
     $report = reconcile(walletId: $destination->id);
 
     expect(collect($report->wallets)->pluck('walletId')->all())->toBe([$destination->id])
-        ->and($report->walletDiscrepancies)->toBe(1)
+        ->and($report->walletDiscrepancyCount)->toBe(1)
         ->and($report->totals['walletsChecked'])->toBe(1);
 });
 
@@ -129,7 +129,7 @@ it('reports a transaction whose entries do not balance', function () {
 
 it('reports a balance_after that breaks the running balance', function () {
     $wallet = Wallet::factory()->withBalance(10000)->create();
-    $openingAccount = LedgerAccount::system(SystemAccount::OpeningBalance);
+    $openingAccount = LedgerAccount::findSystemAccount(SystemAccount::OpeningBalance);
     $transactionId = (string) Str::uuid7();
     // Balanced, and the stored balances agree with the entries; only the wallet entry's balance_after is wrong.
     DB::table('transactions')->insert(['id' => $transactionId, 'type' => 'opening_balance', 'amount' => 500, 'created_at' => now()]);
@@ -146,12 +146,12 @@ it('reports a balance_after that breaks the running balance', function () {
     expect($broken['count'])->toBe(1)
         ->and($broken['examples'][0])->toMatchArray(['transactionId' => $transactionId, 'walletId' => $wallet->id])
         ->and($broken['examples'][0]['detail'])->toEndWith('balance_after 99999, running sum 10500')
-        ->and($report->walletDiscrepancies)->toBe(0);
+        ->and($report->walletDiscrepancyCount)->toBe(0);
 });
 
 it('reports an opening balance that did not come from the opening balance account', function () {
     $wallet = Wallet::factory()->create();
-    $transaction = postBareTransaction(TransactionType::OpeningBalance, 5000, LedgerAccount::system(SystemAccount::PaymentXClearing)->id, $wallet->ledgerAccount->id);
+    $transaction = postBareTransaction(TransactionType::OpeningBalance, 5000, LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing)->id, $wallet->ledgerAccount->id);
 
     expect(issue(reconcile(), 'opening_balance_wrong_accounts')['examples'])->toBe([[
         'transactionId' => $transaction->id, 'walletId' => $wallet->id, 'detail' => 'debited paymentx_clearing, credited customer_wallet',
@@ -160,7 +160,7 @@ it('reports an opening balance that did not come from the opening balance accoun
 
 it('reports a deposit in the ledger with no deposit record', function () {
     $wallet = Wallet::factory()->create();
-    $transaction = postBareTransaction(TransactionType::Deposit, 5000, LedgerAccount::system(SystemAccount::PaymentXClearing)->id, $wallet->ledgerAccount->id);
+    $transaction = postBareTransaction(TransactionType::Deposit, 5000, LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing)->id, $wallet->ledgerAccount->id);
 
     $report = reconcile();
 
@@ -174,7 +174,7 @@ it('reports a deposit in the ledger with no deposit record', function () {
 it('reports a deposit record that disagrees with its ledger entries', function () {
     $credited = Wallet::factory()->create();
     $recorded = Wallet::factory()->create();
-    $transaction = postBareTransaction(TransactionType::Deposit, 5000, LedgerAccount::system(SystemAccount::PaymentXClearing)->id, $credited->ledgerAccount->id);
+    $transaction = postBareTransaction(TransactionType::Deposit, 5000, LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing)->id, $credited->ledgerAccount->id);
     DB::table('deposits')->insert([
         'transaction_id' => $transaction->id, 'provider' => 'paymentx', 'provider_reference' => 'DEP-1',
         'wallet_id' => $recorded->id, 'amount' => 6000, 'currency' => 'NGN', 'created_at' => now(),
@@ -239,7 +239,7 @@ it('reports a processed PaymentX event that credited nothing and a wallet with n
 
 it('caps the listed examples but counts every problem', function () {
     $wallets = Wallet::factory()->count(3)->create();
-    $wallets->each(fn (Wallet $wallet) => postBareTransaction(TransactionType::Deposit, 100, LedgerAccount::system(SystemAccount::PaymentXClearing)->id, $wallet->ledgerAccount->id));
+    $wallets->each(fn (Wallet $wallet) => postBareTransaction(TransactionType::Deposit, 100, LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing)->id, $wallet->ledgerAccount->id));
 
     $missing = issue(reconcile(limit: 2), 'deposit_record_missing');
 

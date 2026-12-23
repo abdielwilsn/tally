@@ -11,7 +11,7 @@ class WebhookEventIdReused extends BusinessException
         parent::__construct('This event ID was already received with a different payload.');
     }
 
-    public function status(): int
+    public function httpStatus(): int
     {
         return 409;
     }

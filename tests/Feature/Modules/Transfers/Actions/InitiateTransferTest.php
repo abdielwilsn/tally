@@ -20,9 +20,9 @@ it('surfaces a unique violation unrelated to the reference instead of reporting 
     {
         public function __construct(private string $takenEmail) {}
 
-        public function post(TransactionType $type, int $amount, string $debitAccountId, string $creditAccountId): Transaction
+        public function postTransaction(TransactionType $transactionType, int $amount, string $debitAccountId, string $creditAccountId): Transaction
         {
-            $transaction = parent::post($type, $amount, $debitAccountId, $creditAccountId);
+            $transaction = parent::postTransaction($transactionType, $amount, $debitAccountId, $creditAccountId);
 
             Customer::query()->create(['name' => 'Duplicate', 'email' => $this->takenEmail]);
 

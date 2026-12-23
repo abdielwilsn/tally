@@ -40,9 +40,9 @@ class LedgerAccount extends Model
     /**
      * Find one of the platform's system accounts.
      */
-    public static function system(SystemAccount $account): self
+    public static function findSystemAccount(SystemAccount $systemAccount): self
     {
-        return static::query()->where('system_code', $account->value)->firstOrFail();
+        return static::query()->where('system_code', $systemAccount->value)->firstOrFail();
     }
 
     /**

@@ -23,7 +23,7 @@ it('retries a failed attempt after the configured backoff', function () {
     $this->freezeTime();
     config(['notifications.backoff_seconds' => [120]]);
     ['credit' => $notification] = $this->pendingTransferNotifications();
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::FLAKY, failures: 1);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::FLAKY, failuresBeforeRecovery: 1);
 
     expect(app(AttemptNotificationDelivery::class)->handle($notification->id))->toBe('retrying');
 
@@ -44,7 +44,7 @@ it('retries a failed attempt after the configured backoff', function () {
 it('marks a notification failed once it exhausts its attempts, without touching balances', function () {
     config(['notifications.max_attempts' => 3, 'notifications.backoff_seconds' => [60, 300]]);
     ['credit' => $notification, 'source' => $source, 'destination' => $destination] = $this->pendingTransferNotifications();
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::DOWN);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::DOWN);
     $attempt = app(AttemptNotificationDelivery::class);
 
     $outcomes = [$attempt->handle($notification->id)];
@@ -70,7 +70,7 @@ it('repeats the last backoff value when attempts outnumber it', function () {
     $this->freezeTime();
     config(['notifications.max_attempts' => 5, 'notifications.backoff_seconds' => [60]]);
     ['credit' => $notification] = $this->pendingTransferNotifications();
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::DOWN);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::DOWN);
 
     app(AttemptNotificationDelivery::class)->handle($notification->id);
     $this->travel(60)->seconds();
@@ -92,7 +92,7 @@ it('does not let a worker whose lease ran out overwrite the attempt that replace
         public function send(string $notificationId, array $payload): void
         {
             $this->test->travel(61)->seconds();
-            app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::DOWN);
+            app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::DOWN);
             $workerB = new AttemptNotificationDelivery(app(SimulatedNotificationProvider::class));
             expect($workerB->handle($notificationId))->toBe('retrying');
 

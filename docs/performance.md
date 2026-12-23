@@ -4,7 +4,7 @@ This exercise covers the query behind `GET /wallets/{walletId}/transactions`: ho
 
 ## The query
 
-`WalletTransactionHistory::query()` builds the same SQL for the endpoint and for the measurements:
+`WalletTransactionHistory::buildHistoryQuery()` builds the same SQL for the endpoint and for the measurements:
 
 ```sql
 SELECT e.id, e.transaction_id, t.type, e.direction, e.amount, e.balance_after, t.currency, e.created_at

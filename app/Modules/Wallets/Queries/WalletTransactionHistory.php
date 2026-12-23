@@ -22,27 +22,27 @@ use Illuminate\Support\Facades\DB;
  */
 class WalletTransactionHistory
 {
-    public function page(Wallet $wallet, TransactionHistoryFilters $filters): TransactionHistoryPage
+    public function fetchPage(Wallet $wallet, TransactionHistoryFilters $filters): TransactionHistoryPage
     {
         // One extra row tells us whether another page follows, without a COUNT.
-        $rows = $this->query($wallet, $filters)->limit($filters->limit + 1)->get();
+        $fetchedRows = $this->buildHistoryQuery($wallet, $filters)->limit($filters->limit + 1)->get();
 
-        $entries = $rows->take($filters->limit)->map(fn (object $row): TransactionHistoryEntry => new TransactionHistoryEntry(
-            id: (int) $row->id,
-            transactionId: (string) $row->transaction_id,
-            transactionType: TransactionType::from((string) $row->transaction_type),
-            direction: EntryDirection::from((string) $row->direction),
-            amount: (int) $row->amount,
-            balanceAfter: (int) $row->balance_after,
-            currency: (string) $row->currency,
-            createdAt: CarbonImmutable::parse((string) $row->created_at),
+        $entries = $fetchedRows->take($filters->limit)->map(fn (object $entryRow): TransactionHistoryEntry => new TransactionHistoryEntry(
+            id: (int) $entryRow->id,
+            transactionId: (string) $entryRow->transaction_id,
+            transactionType: TransactionType::from((string) $entryRow->transaction_type),
+            direction: EntryDirection::from((string) $entryRow->direction),
+            amount: (int) $entryRow->amount,
+            balanceAfter: (int) $entryRow->balance_after,
+            currency: (string) $entryRow->currency,
+            createdAt: CarbonImmutable::parse((string) $entryRow->created_at),
         ));
 
         $lastEntry = $entries->last();
 
         return new TransactionHistoryPage(
             entries: array_values($entries->all()),
-            nextCursor: $rows->count() > $filters->limit && $lastEntry !== null ? TransactionHistoryCursor::encode($lastEntry->id) : null,
+            nextCursor: $fetchedRows->count() > $filters->limit && $lastEntry !== null ? TransactionHistoryCursor::encode($lastEntry->id) : null,
             limit: $filters->limit,
         );
     }
@@ -51,15 +51,15 @@ class WalletTransactionHistory
      * The history query, before its LIMIT. Public so the performance
      * exercise can EXPLAIN exactly what the endpoint runs.
      */
-    public function query(Wallet $wallet, TransactionHistoryFilters $filters): Builder
+    public function buildHistoryQuery(Wallet $wallet, TransactionHistoryFilters $filters): Builder
     {
         return DB::table('ledger_entries')
             ->join('transactions', 'transactions.id', '=', 'ledger_entries.transaction_id')
             ->where('ledger_entries.ledger_account_id', $wallet->ledgerAccount->id)
             ->when($filters->direction, fn (Builder $query, EntryDirection $direction) => $query->where('ledger_entries.direction', $direction->value))
-            ->when($filters->transactionType, fn (Builder $query, TransactionType $type) => $query->where('transactions.type', $type->value))
-            ->when($filters->from, fn (Builder $query, CarbonImmutable $from) => $query->where('ledger_entries.created_at', '>=', $this->timestamp($from)))
-            ->when($filters->to, fn (Builder $query, CarbonImmutable $to) => $query->where('ledger_entries.created_at', '<=', $this->timestamp($to)))
+            ->when($filters->transactionType, fn (Builder $query, TransactionType $transactionType) => $query->where('transactions.type', $transactionType->value))
+            ->when($filters->from, fn (Builder $query, CarbonImmutable $from) => $query->where('ledger_entries.created_at', '>=', $this->formatTimestampWithOffset($from)))
+            ->when($filters->to, fn (Builder $query, CarbonImmutable $to) => $query->where('ledger_entries.created_at', '<=', $this->formatTimestampWithOffset($to)))
             ->when($filters->minAmount, fn (Builder $query, int $minAmount) => $query->where('ledger_entries.amount', '>=', $minAmount))
             ->when($filters->maxAmount, fn (Builder $query, int $maxAmount) => $query->where('ledger_entries.amount', '<=', $maxAmount))
             ->when($filters->beforeEntryId, fn (Builder $query, int $beforeEntryId) => $query->where('ledger_entries.id', '<', $beforeEntryId))
@@ -80,8 +80,8 @@ class WalletTransactionHistory
      * Laravel's default date binding drops the UTC offset and microseconds;
      * spell both out so "2026-12-11T01:00:00+01:00" means what it says.
      */
-    private function timestamp(CarbonImmutable $moment): string
+    private function formatTimestampWithOffset(CarbonImmutable $dateTime): string
     {
-        return $moment->format('Y-m-d H:i:s.uP');
+        return $dateTime->format('Y-m-d H:i:s.uP');
     }
 }

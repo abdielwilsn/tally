@@ -48,34 +48,34 @@ class SeedPerformanceHistory extends Command
             return self::FAILURE;
         }
 
-        $wallets = (int) $this->option('wallets');
-        $transactions = (int) $this->option('transactions');
-        $months = max(1, (int) $this->option('months'));
-        $hotShare = min(1.0, max(0.0, (float) $this->option('hot-share')));
-        $seed = (int) $this->option('seed');
+        $walletCount = (int) $this->option('wallets');
+        $transactionCount = (int) $this->option('transactions');
+        $monthCount = max(1, (int) $this->option('months'));
+        $merchantTransferShare = min(1.0, max(0.0, (float) $this->option('hot-share')));
+        $randomSeed = (int) $this->option('seed');
 
-        if ($wallets < 3 || $transactions <= $wallets) {
+        if ($walletCount < 3 || $transactionCount <= $walletCount) {
             $this->error('Use at least 3 wallets and more transactions than wallets (each wallet gets one opening balance).');
 
             return self::FAILURE;
         }
 
-        $this->info(sprintf('Generating %s transactions for %s wallets in database "%s"...', number_format($transactions), number_format($wallets), DB::connection()->getDatabaseName()));
+        $this->info(sprintf('Generating %s transactions for %s wallets in database "%s"...', number_format($transactionCount), number_format($walletCount), DB::connection()->getDatabaseName()));
         $startedAt = microtime(true);
 
-        DB::transaction(fn () => $this->generate($wallets, $transactions - $wallets, $months, $hotShare, $seed));
+        DB::transaction(fn () => $this->generateHistory($walletCount, $transactionCount - $walletCount, $monthCount, $merchantTransferShare, $randomSeed));
 
         $this->info(sprintf('Generated and committed in %.1fs.', microtime(true) - $startedAt));
 
-        return $this->verify($generateReconciliationReport) ? self::SUCCESS : self::FAILURE;
+        return $this->verifyLedgerIsConsistent($generateReconciliationReport) ? self::SUCCESS : self::FAILURE;
     }
 
-    private function generate(int $wallets, int $moves, int $months, float $hotShare, int $seed): void
+    private function generateHistory(int $walletCount, int $nonOpeningTransactionCount, int $monthCount, float $merchantTransferShare, int $randomSeed): void
     {
         // setseed() takes a value in [-1, 1]; map the integer seed into that range.
-        DB::select('SELECT setseed(?)', [fmod($seed / 2147483647, 1.0)]);
+        DB::select('SELECT setseed(?)', [fmod($randomSeed / 2147483647, 1.0)]);
 
-        $end = now()->startOfSecond();
+        $historyEnd = now()->startOfSecond();
 
         // Every parameter is bound once, here; the statements below read them from this row.
         DB::statement(<<<'SQL'
@@ -83,7 +83,7 @@ class SeedPerformanceHistory extends Command
             SELECT CAST(? AS int) AS wallets, CAST(? AS int) AS moves,
                    CAST(? AS float8) AS deposit_share, CAST(? AS float8) AS hot_share,
                    CAST(? AS timestamptz) AS start_at, CAST(? AS timestamptz) AS end_at, CAST(? AS text) AS run
-            SQL, [$wallets, $moves, self::DEPOSIT_SHARE, $hotShare, $end->subMonths($months)->format('Y-m-d H:i:sP'), $end->format('Y-m-d H:i:sP'), $end->format('YmdHis')]);
+            SQL, [$walletCount, $nonOpeningTransactionCount, self::DEPOSIT_SHARE, $merchantTransferShare, $historyEnd->subMonths($monthCount)->format('Y-m-d H:i:sP'), $historyEnd->format('Y-m-d H:i:sP'), $historyEnd->format('YmdHis')]);
 
         DB::statement(<<<'SQL'
             CREATE TEMP TABLE perf_wallets ON COMMIT DROP AS
@@ -249,12 +249,12 @@ class SeedPerformanceHistory extends Command
      * Reconcile the whole ledger, not just the rows generated, with the same
      * read-only report as ledger:reconcile.
      */
-    private function verify(GenerateReconciliationReport $generateReconciliationReport): bool
+    private function verifyLedgerIsConsistent(GenerateReconciliationReport $generateReconciliationReport): bool
     {
         $report = $generateReconciliationReport->handle(limit: 5);
 
         $this->table(['Table', 'Rows'], collect(['customers', 'wallets', 'transactions', 'ledger_entries', 'transfers', 'deposits', 'webhook_events'])
-            ->map(fn (string $table): array => [$table, number_format(DB::table($table)->count())])
+            ->map(fn (string $tableName): array => [$tableName, number_format(DB::table($tableName)->count())])
             ->all());
 
         if ($report->isConsistent()) {

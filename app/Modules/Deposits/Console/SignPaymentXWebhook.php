@@ -29,27 +29,27 @@ class SignPaymentXWebhook extends Command
 
     public function handle(): int
     {
-        $secret = config('services.paymentx.webhook_secret');
+        $webhookSecret = config('services.paymentx.webhook_secret');
 
-        if (! is_string($secret) || $secret === '') {
+        if (! is_string($webhookSecret) || $webhookSecret === '') {
             $this->error('PAYMENTX_WEBHOOK_SECRET is not set.');
 
             return self::FAILURE;
         }
 
-        $body = $this->body();
+        $rawBody = $this->readOrBuildWebhookBody();
 
-        if ($body === null) {
+        if ($rawBody === null) {
             return self::FAILURE;
         }
 
-        $signature = PaymentXSignature::sign($body, $secret);
-        $url = rtrim((string) config('app.url'), '/').route('webhooks.paymentx', absolute: false);
+        $signature = PaymentXSignature::sign($rawBody, $webhookSecret);
+        $webhookUrl = rtrim((string) config('app.url'), '/').route('webhooks.paymentx', absolute: false);
 
         if ($this->option('send')) {
-            $response = Http::withBody($body, 'application/json')
+            $response = Http::withBody($rawBody, 'application/json')
                 ->withHeaders([PaymentXSignature::HEADER => $signature, 'Accept' => 'application/json'])
-                ->post($url);
+                ->post($webhookUrl);
 
             $this->line("HTTP {$response->status()}");
             $this->line($response->body());
@@ -57,35 +57,35 @@ class SignPaymentXWebhook extends Command
             return $response->successful() ? self::SUCCESS : self::FAILURE;
         }
 
-        $this->line($body);
+        $this->line($rawBody);
         $this->newLine();
         $this->line("X-PaymentX-Signature: {$signature}");
         $this->newLine();
         $this->line(sprintf(
             "curl -i -X POST %s -H 'Content-Type: application/json' -H 'Accept: application/json' -H '%s: %s' --data-binary %s",
-            $url,
+            $webhookUrl,
             PaymentXSignature::HEADER,
             $signature,
-            escapeshellarg($body),
+            escapeshellarg($rawBody),
         ));
 
         return self::SUCCESS;
     }
 
-    private function body(): ?string
+    private function readOrBuildWebhookBody(): ?string
     {
-        $file = $this->argument('file');
+        $filePath = $this->argument('file');
 
-        if (is_string($file)) {
-            $contents = @file_get_contents($file);
+        if (is_string($filePath)) {
+            $fileContents = @file_get_contents($filePath);
 
-            if ($contents === false) {
-                $this->error("Cannot read {$file}.");
+            if ($fileContents === false) {
+                $this->error("Cannot read {$filePath}.");
 
                 return null;
             }
 
-            return $contents;
+            return $fileContents;
         }
 
         $walletId = $this->option('wallet');

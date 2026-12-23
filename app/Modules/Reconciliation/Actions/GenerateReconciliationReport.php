@@ -27,10 +27,10 @@ use stdClass;
  */
 class GenerateReconciliationReport
 {
-    private const string NET = "CASE WHEN direction = 'credit' THEN amount ELSE -amount END";
+    private const string SIGNED_AMOUNT_SQL = "CASE WHEN direction = 'credit' THEN amount ELSE -amount END";
 
     /** Each transaction's debited and credited account. Well-formed transactions have one of each. */
-    private const string LEGS = <<<'SQL'
+    private const string DEBIT_AND_CREDIT_ACCOUNTS_SQL = <<<'SQL'
         legs AS (
             SELECT transaction_id,
                    (array_agg(ledger_account_id) FILTER (WHERE direction = 'debit'))[1] AS debit_account_id,
@@ -60,12 +60,12 @@ class GenerateReconciliationReport
 
             return new ReconciliationReport(
                 generatedAt: now(),
-                totals: $this->totals($walletId),
-                wallets: $this->walletBalances($walletId, $includeConsistentWallets, $limit),
-                walletDiscrepancies: $this->walletDiscrepancyCount($walletId),
-                systemAccounts: $this->systemAccountBalances(),
-                invariants: $this->invariants(),
-                issues: $this->issues($limit),
+                totals: $this->calculateTotals($walletId),
+                wallets: $this->compareWalletBalances($walletId, $includeConsistentWallets, $limit),
+                walletDiscrepancyCount: $this->countWalletDiscrepancies($walletId),
+                systemAccounts: $this->compareSystemAccountBalances(),
+                invariants: $this->checkLedgerInvariants(),
+                issues: $this->findRecordIssues($limit),
             );
         } finally {
             DB::rollBack();
@@ -75,19 +75,19 @@ class GenerateReconciliationReport
     /**
      * @return array{openingBalances: array{count: int, amount: int}, deposits: array{count: int, amount: int}, transfers: array{count: int, amount: int}, walletsChecked: int}
      */
-    private function totals(?string $walletId): array
+    private function calculateTotals(?string $walletId): array
     {
-        $byType = collect(DB::select('SELECT type, count(*) AS count, coalesce(sum(amount), 0) AS amount FROM transactions GROUP BY type'))
+        $totalsByType = collect(DB::select('SELECT type, count(*) AS count, coalesce(sum(amount), 0) AS amount FROM transactions GROUP BY type'))
             ->keyBy('type');
-        $totalsFor = fn (string $type): array => [
-            'count' => (int) ($byType[$type]->count ?? 0),
-            'amount' => (int) ($byType[$type]->amount ?? 0),
+        $countAndAmountFor = fn (string $transactionType): array => [
+            'count' => (int) ($totalsByType[$transactionType]->count ?? 0),
+            'amount' => (int) ($totalsByType[$transactionType]->amount ?? 0),
         ];
 
         return [
-            'openingBalances' => $totalsFor('opening_balance'),
-            'deposits' => $totalsFor('deposit'),
-            'transfers' => $totalsFor('transfer'),
+            'openingBalances' => $countAndAmountFor('opening_balance'),
+            'deposits' => $countAndAmountFor('deposit'),
+            'transfers' => $countAndAmountFor('transfer'),
             'walletsChecked' => DB::table('ledger_accounts')
                 ->where('kind', 'customer_wallet')
                 ->when($walletId, fn ($query, string $walletId) => $query->where('wallet_id', $walletId))
@@ -100,12 +100,12 @@ class GenerateReconciliationReport
      */
     private function accountBalancesSql(): string
     {
-        $net = self::NET;
+        $signedAmountSql = self::SIGNED_AMOUNT_SQL;
 
         return <<<SQL
             SELECT a.id, a.kind, a.wallet_id, a.system_code, a.balance AS recorded, coalesce(e.net, 0) AS expected
             FROM ledger_accounts a
-            LEFT JOIN (SELECT ledger_account_id, sum({$net}) AS net FROM ledger_entries GROUP BY ledger_account_id) e
+            LEFT JOIN (SELECT ledger_account_id, sum({$signedAmountSql}) AS net FROM ledger_entries GROUP BY ledger_account_id) e
                 ON e.ledger_account_id = a.id
             SQL;
     }
@@ -113,9 +113,9 @@ class GenerateReconciliationReport
     /**
      * @return list<array{walletId: string, recordedBalance: int, expectedBalance: int, difference: int, status: 'consistent'|'discrepancy'}>
      */
-    private function walletBalances(?string $walletId, bool $includeConsistentWallets, int $limit): array
+    private function compareWalletBalances(?string $walletId, bool $includeConsistentWallets, int $limit): array
     {
-        $rows = DB::select(
+        $walletRows = DB::select(
             "SELECT * FROM ({$this->accountBalancesSql()}) b
              WHERE b.kind = 'customer_wallet'
                AND (CAST(? AS uuid) IS NULL OR b.wallet_id = CAST(? AS uuid))
@@ -125,13 +125,13 @@ class GenerateReconciliationReport
             [$walletId, $walletId, $includeConsistentWallets ? 'true' : 'false', $limit],
         );
 
-        return array_values(array_map(fn (stdClass $row): array => [
-            'walletId' => (string) $row->wallet_id,
-            ...$this->balanceComparison((int) $row->recorded, (int) $row->expected),
-        ], $rows));
+        return array_values(array_map(fn (stdClass $walletRow): array => [
+            'walletId' => (string) $walletRow->wallet_id,
+            ...$this->compareBalances((int) $walletRow->recorded, (int) $walletRow->expected),
+        ], $walletRows));
     }
 
-    private function walletDiscrepancyCount(?string $walletId): int
+    private function countWalletDiscrepancies(?string $walletId): int
     {
         return (int) DB::selectOne(
             "SELECT count(*) AS count FROM ({$this->accountBalancesSql()}) b
@@ -144,14 +144,14 @@ class GenerateReconciliationReport
     /**
      * @return list<array{account: string, recordedBalance: int, expectedBalance: int, difference: int, status: 'consistent'|'discrepancy'}>
      */
-    private function systemAccountBalances(): array
+    private function compareSystemAccountBalances(): array
     {
-        $rows = DB::select("SELECT * FROM ({$this->accountBalancesSql()}) b WHERE b.kind = 'system' ORDER BY b.system_code");
+        $systemAccountRows = DB::select("SELECT * FROM ({$this->accountBalancesSql()}) b WHERE b.kind = 'system' ORDER BY b.system_code");
 
-        return array_values(array_map(fn (stdClass $row): array => [
-            'account' => (string) $row->system_code,
-            ...$this->balanceComparison((int) $row->recorded, (int) $row->expected),
-        ], $rows));
+        return array_values(array_map(fn (stdClass $systemAccountRow): array => [
+            'account' => (string) $systemAccountRow->system_code,
+            ...$this->compareBalances((int) $systemAccountRow->recorded, (int) $systemAccountRow->expected),
+        ], $systemAccountRows));
     }
 
     /**
@@ -159,9 +159,9 @@ class GenerateReconciliationReport
      *
      * @return list<array{invariant: string, expected: int, actual: int, status: 'consistent'|'discrepancy'}>
      */
-    private function invariants(): array
+    private function checkLedgerInvariants(): array
     {
-        $totals = DB::selectOne(<<<'SQL'
+        $ledgerTotals = DB::selectOne(<<<'SQL'
             SELECT
                 (SELECT coalesce(sum(balance), 0) FROM ledger_accounts) AS all_balances,
                 (SELECT balance FROM ledger_accounts WHERE system_code = 'paymentx_clearing') AS clearing_balance,
@@ -170,55 +170,55 @@ class GenerateReconciliationReport
                 (SELECT coalesce(sum(amount), 0) FROM transactions WHERE type = 'opening_balance') AS opened
             SQL);
 
-        $invariant = fn (string $name, int $expected, int $actual): array => [
-            'invariant' => $name,
-            'expected' => $expected,
-            'actual' => $actual,
-            'status' => $expected === $actual ? 'consistent' : 'discrepancy',
+        $compareInvariant = fn (string $invariantName, int $expectedTotal, int $actualTotal): array => [
+            'invariant' => $invariantName,
+            'expected' => $expectedTotal,
+            'actual' => $actualTotal,
+            'status' => $expectedTotal === $actualTotal ? 'consistent' : 'discrepancy',
         ];
 
         return [
             // Every transaction moves money between two accounts, so money is never created or destroyed.
-            $invariant('all_balances_sum_to_zero', 0, (int) $totals->all_balances),
+            $compareInvariant('all_balances_sum_to_zero', 0, (int) $ledgerTotals->all_balances),
             // PaymentX owes us exactly what it reported depositing.
-            $invariant('paymentx_clearing_equals_minus_deposits', -(int) $totals->deposited, (int) $totals->clearing_balance),
-            $invariant('opening_balance_account_equals_minus_openings', -(int) $totals->opened, (int) $totals->opening_account_balance),
+            $compareInvariant('paymentx_clearing_equals_minus_deposits', -(int) $ledgerTotals->deposited, (int) $ledgerTotals->clearing_balance),
+            $compareInvariant('opening_balance_account_equals_minus_openings', -(int) $ledgerTotals->opened, (int) $ledgerTotals->opening_account_balance),
         ];
     }
 
     /**
      * @return list<array{check: string, description: string, count: int, examples: list<array{transactionId: string|null, walletId: string|null, detail: string}>}>
      */
-    private function issues(int $limit): array
+    private function findRecordIssues(int $limit): array
     {
-        $groups = [];
+        $issueGroups = [];
 
-        foreach ($this->issueChecks() as $check => [$description, $sql]) {
-            $rows = DB::select(
+        foreach ($this->recordIssueQueries() as $checkName => [$description, $issueQuery]) {
+            $issueRows = DB::select(
                 "SELECT transaction_id::text AS transaction_id, wallet_id::text AS wallet_id, detail, count(*) OVER () AS total
-                 FROM ({$sql}) found
+                 FROM ({$issueQuery}) found
                  ORDER BY transaction_id NULLS LAST, wallet_id NULLS LAST
                  LIMIT ?",
                 [$limit],
             );
 
-            if ($rows === []) {
+            if ($issueRows === []) {
                 continue;
             }
 
-            $groups[] = [
-                'check' => $check,
+            $issueGroups[] = [
+                'check' => $checkName,
                 'description' => $description,
-                'count' => (int) $rows[0]->total,
-                'examples' => array_values(array_map(fn (stdClass $row): array => [
-                    'transactionId' => $row->transaction_id,
-                    'walletId' => $row->wallet_id,
-                    'detail' => (string) $row->detail,
-                ], $rows)),
+                'count' => (int) $issueRows[0]->total,
+                'examples' => array_values(array_map(fn (stdClass $issueRow): array => [
+                    'transactionId' => $issueRow->transaction_id,
+                    'walletId' => $issueRow->wallet_id,
+                    'detail' => (string) $issueRow->detail,
+                ], $issueRows)),
             ];
         }
 
-        return $groups;
+        return $issueGroups;
     }
 
     /**
@@ -226,10 +226,10 @@ class GenerateReconciliationReport
      *
      * @return array<string, array{string, string}>
      */
-    private function issueChecks(): array
+    private function recordIssueQueries(): array
     {
-        $net = self::NET;
-        $legs = self::LEGS;
+        $signedAmountSql = self::SIGNED_AMOUNT_SQL;
+        $debitAndCreditAccountsSql = self::DEBIT_AND_CREDIT_ACCOUNTS_SQL;
 
         return [
             'unbalanced_entries' => ['Transactions without exactly one debit and one credit, each equal to the transaction amount, on two different accounts', <<<'SQL'
@@ -257,7 +257,7 @@ class GenerateReconciliationReport
                               coalesce(a.system_code, a.id::text), r.id, r.balance_after, r.running) AS detail
                 FROM (
                     SELECT id, transaction_id, ledger_account_id, balance_after,
-                           sum({$net}) OVER (PARTITION BY ledger_account_id ORDER BY id) AS running
+                           sum({$signedAmountSql}) OVER (PARTITION BY ledger_account_id ORDER BY id) AS running
                     FROM ledger_entries
                 ) r
                 JOIN ledger_accounts a ON a.id = r.ledger_account_id
@@ -265,7 +265,7 @@ class GenerateReconciliationReport
                 ORDER BY r.ledger_account_id, r.id
                 SQL],
             'opening_balance_wrong_accounts' => ['Opening balances not moving money from the opening_balance account to a customer wallet', <<<SQL
-                WITH {$legs}
+                WITH {$debitAndCreditAccountsSql}
                 SELECT t.id AS transaction_id, ca.wallet_id,
                        format('debited %s, credited %s', coalesce(da.system_code, da.kind, 'nothing'), coalesce(ca.system_code, ca.kind, 'nothing')) AS detail
                 FROM transactions t
@@ -276,7 +276,7 @@ class GenerateReconciliationReport
                   AND (da.system_code IS DISTINCT FROM 'opening_balance' OR ca.kind IS DISTINCT FROM 'customer_wallet')
                 SQL],
             'deposit_record_missing' => ['Deposit transactions with no deposits record', <<<SQL
-                WITH {$legs}
+                WITH {$debitAndCreditAccountsSql}
                 SELECT t.id AS transaction_id, ca.wallet_id, 'no deposits record for this ledger transaction' AS detail
                 FROM transactions t
                 LEFT JOIN deposits d ON d.transaction_id = t.id
@@ -285,7 +285,7 @@ class GenerateReconciliationReport
                 WHERE t.type = 'deposit' AND d.transaction_id IS NULL
                 SQL],
             'deposit_record_mismatch' => ['Deposits whose ledger entries disagree with the deposit record', <<<SQL
-                WITH {$legs}
+                WITH {$debitAndCreditAccountsSql}
                 SELECT t.id AS transaction_id, d.wallet_id,
                        concat_ws('; ',
                            CASE WHEN da.system_code IS DISTINCT FROM 'paymentx_clearing'
@@ -310,7 +310,7 @@ class GenerateReconciliationReport
                 )
                 SQL],
             'transfer_record_missing' => ['Transfer transactions with no transfers record', <<<SQL
-                WITH {$legs}
+                WITH {$debitAndCreditAccountsSql}
                 SELECT t.id AS transaction_id, da.wallet_id, 'no transfers record for this ledger transaction' AS detail
                 FROM transactions t
                 LEFT JOIN transfers r ON r.transaction_id = t.id
@@ -319,7 +319,7 @@ class GenerateReconciliationReport
                 WHERE t.type = 'transfer' AND r.transaction_id IS NULL
                 SQL],
             'transfer_record_mismatch' => ['Transfers whose ledger entries disagree with the transfer record', <<<SQL
-                WITH {$legs}
+                WITH {$debitAndCreditAccountsSql}
                 SELECT t.id AS transaction_id, r.source_wallet_id AS wallet_id,
                        concat_ws('; ',
                            CASE WHEN da.wallet_id IS DISTINCT FROM r.source_wallet_id
@@ -365,13 +365,13 @@ class GenerateReconciliationReport
     /**
      * @return array{recordedBalance: int, expectedBalance: int, difference: int, status: 'consistent'|'discrepancy'}
      */
-    private function balanceComparison(int $recorded, int $expected): array
+    private function compareBalances(int $recordedBalance, int $expectedBalance): array
     {
         return [
-            'recordedBalance' => $recorded,
-            'expectedBalance' => $expected,
-            'difference' => $recorded - $expected,
-            'status' => $recorded === $expected ? 'consistent' : 'discrepancy',
+            'recordedBalance' => $recordedBalance,
+            'expectedBalance' => $expectedBalance,
+            'difference' => $recordedBalance - $expectedBalance,
+            'status' => $recordedBalance === $expectedBalance ? 'consistent' : 'discrepancy',
         ];
     }
 }

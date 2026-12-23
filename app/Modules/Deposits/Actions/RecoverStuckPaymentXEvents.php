@@ -8,7 +8,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
-class ReprocessStuckEvents
+class RecoverStuckPaymentXEvents
 {
     public function __construct(private ReceivePaymentXEvent $receivePaymentXEvent) {}
 
@@ -17,7 +17,7 @@ class ReprocessStuckEvents
      *
      * @return Collection<int, string> PaymentX event IDs
      */
-    public function find(int $olderThanMinutes, int $limit): Collection
+    public function findStuckEventIds(int $olderThanMinutes, int $limit): Collection
     {
         return WebhookEvent::query()
             ->where('status', WebhookEventStatus::Received)
@@ -34,24 +34,24 @@ class ReprocessStuckEvents
      * One bad event must not stop the others: its failure is logged and
      * returned, and it stays "received" for the next run.
      *
-     * @param  Collection<int, string>  $eventIds
-     * @return list<array{eventId: string, result: WebhookEvent|Throwable}>
+     * @param  Collection<int, string>  $stuckEventIds
+     * @return list<array{eventId: string, eventOrException: WebhookEvent|Throwable}>
      */
-    public function handle(Collection $eventIds): array
+    public function handle(Collection $stuckEventIds): array
     {
-        $results = [];
+        $recoveryResults = [];
 
-        foreach ($eventIds as $eventId) {
-            $results[] = ['eventId' => $eventId, 'result' => $this->reprocess($eventId)];
+        foreach ($stuckEventIds as $eventId) {
+            $recoveryResults[] = ['eventId' => $eventId, 'eventOrException' => $this->recoverEvent($eventId)];
         }
 
-        return $results;
+        return $recoveryResults;
     }
 
-    private function reprocess(string $eventId): WebhookEvent|Throwable
+    private function recoverEvent(string $eventId): WebhookEvent|Throwable
     {
         try {
-            $event = $this->receivePaymentXEvent->process($eventId);
+            $webhookEvent = $this->receivePaymentXEvent->processRecordedEvent($eventId);
         } catch (Throwable $exception) {
             Log::error('Failed to reprocess a stuck PaymentX event.', [
                 'event_id' => $eventId,
@@ -63,10 +63,10 @@ class ReprocessStuckEvents
 
         Log::info('Reprocessed a stuck PaymentX event.', [
             'event_id' => $eventId,
-            'status' => $event->status->value,
-            'deposit_transaction_id' => $event->deposit_transaction_id,
+            'status' => $webhookEvent->status->value,
+            'deposit_transaction_id' => $webhookEvent->deposit_transaction_id,
         ]);
 
-        return $event;
+        return $webhookEvent;
     }
 }

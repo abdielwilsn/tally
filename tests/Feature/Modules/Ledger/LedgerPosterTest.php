@@ -15,7 +15,7 @@ it('debits one account, credits the other and records each running balance', fun
     $source = Wallet::factory()->withBalance(10000)->create();
     $destination = Wallet::factory()->create();
 
-    $transaction = DB::transaction(fn () => app(LedgerPoster::class)->post(
+    $transaction = DB::transaction(fn () => app(LedgerPoster::class)->postTransaction(
         TransactionType::Transfer, 4000, $source->ledgerAccount->id, $destination->ledgerAccount->id,
     ));
 
@@ -32,7 +32,7 @@ it('refuses to take a customer wallet below zero and records nothing', function 
     $destination = Wallet::factory()->create();
     $transactionsBefore = DB::table('transactions')->count();
 
-    $post = fn () => DB::transaction(fn () => app(LedgerPoster::class)->post(
+    $post = fn () => DB::transaction(fn () => app(LedgerPoster::class)->postTransaction(
         TransactionType::Transfer, 3001, $source->ledgerAccount->id, $destination->ledgerAccount->id,
     ));
 
@@ -43,9 +43,9 @@ it('refuses to take a customer wallet below zero and records nothing', function 
 
 it('lets a system account go negative as the other side of incoming money', function () {
     $wallet = Wallet::factory()->create();
-    $clearing = LedgerAccount::system(SystemAccount::PaymentXClearing);
+    $clearing = LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing);
 
-    DB::transaction(fn () => app(LedgerPoster::class)->post(
+    DB::transaction(fn () => app(LedgerPoster::class)->postTransaction(
         TransactionType::Deposit, 25000, $clearing->id, $wallet->ledgerAccount->id,
     ));
 
@@ -59,7 +59,7 @@ it('refuses to post outside a database transaction', function () {
     // RefreshDatabase wraps each test in a transaction; leave it to see the guard.
     DB::rollBack();
 
-    $post = fn () => app(LedgerPoster::class)->post(TransactionType::Transfer, 100, $source->ledgerAccount->id, $destination->ledgerAccount->id);
+    $post = fn () => app(LedgerPoster::class)->postTransaction(TransactionType::Transfer, 100, $source->ledgerAccount->id, $destination->ledgerAccount->id);
 
     expect($post)->toThrow(LogicException::class, 'must run inside a database transaction');
     DB::beginTransaction();
@@ -70,7 +70,7 @@ it('refuses a non-positive amount or a posting to the same account', function (i
     $destination = Wallet::factory()->create();
     $creditAccountId = $sameAccount ? $source->ledgerAccount->id : $destination->ledgerAccount->id;
 
-    $post = fn () => DB::transaction(fn () => app(LedgerPoster::class)->post(
+    $post = fn () => DB::transaction(fn () => app(LedgerPoster::class)->postTransaction(
         TransactionType::Transfer, $amount, $source->ledgerAccount->id, $creditAccountId,
     ));
 
@@ -87,8 +87,8 @@ it('posts several transactions inside one database transaction', function () {
     $poster = app(LedgerPoster::class);
 
     DB::transaction(function () use ($poster, $source, $destination): void {
-        $poster->post(TransactionType::Transfer, 1000, $source->ledgerAccount->id, $destination->ledgerAccount->id);
-        $poster->post(TransactionType::Transfer, 2000, $source->ledgerAccount->id, $destination->ledgerAccount->id);
+        $poster->postTransaction(TransactionType::Transfer, 1000, $source->ledgerAccount->id, $destination->ledgerAccount->id);
+        $poster->postTransaction(TransactionType::Transfer, 2000, $source->ledgerAccount->id, $destination->ledgerAccount->id);
     });
     DB::statement('SET CONSTRAINTS ALL IMMEDIATE');
 
@@ -100,15 +100,15 @@ it('fails before returning when a posting would not balance', function () {
     $destination = Wallet::factory()->create();
     $skipsCredits = new class extends LedgerPoster
     {
-        protected function applyEntry(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
+        protected function recordEntryAndUpdateBalance(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
         {
             if ($direction === EntryDirection::Debit) {
-                parent::applyEntry($transaction, $account, $direction, $amount);
+                parent::recordEntryAndUpdateBalance($transaction, $account, $direction, $amount);
             }
         }
     };
 
-    $post = fn () => DB::transaction(fn () => $skipsCredits->post(
+    $post = fn () => DB::transaction(fn () => $skipsCredits->postTransaction(
         TransactionType::Transfer, 1000, $source->ledgerAccount->id, $destination->ledgerAccount->id,
     ));
 

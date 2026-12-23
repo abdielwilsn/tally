@@ -12,10 +12,10 @@ use App\Modules\Notifications\Models\Notification;
 function failBothNotifications(array $notifications): array
 {
     config(['notifications.max_attempts' => 1]);
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::DOWN);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::DOWN);
     app(AttemptNotificationDelivery::class)->handle($notifications['debit']->id);
     app(AttemptNotificationDelivery::class)->handle($notifications['credit']->id);
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::UP);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::UP);
 
     return ['debit' => $notifications['debit']->refresh(), 'credit' => $notifications['credit']->refresh()];
 }

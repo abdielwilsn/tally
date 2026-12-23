@@ -23,14 +23,14 @@ class ReceivePaymentXEvent
 {
     private const string PROVIDER = 'paymentx';
 
-    private const string DEPOSIT_SUCCESS = 'deposit.success';
+    private const string DEPOSIT_SUCCESS_EVENT_TYPE = 'deposit.success';
 
     /** Retries for PostgreSQL deadlock or serialization failures. */
-    private const int ATTEMPTS = 3;
+    private const int MAX_TRANSACTION_ATTEMPTS = 3;
 
     public function __construct(
-        private LedgerPoster $ledger,
-        private RecordTransactionNotifications $notifications,
+        private LedgerPoster $ledgerPoster,
+        private RecordTransactionNotifications $recordTransactionNotifications,
     ) {}
 
     /**
@@ -49,9 +49,9 @@ class ReceivePaymentXEvent
      */
     public function handle(array $payload): WebhookEvent
     {
-        $this->record($payload);
+        $this->recordEvent($payload);
 
-        return $this->process($payload['eventId']);
+        return $this->processRecordedEvent($payload['eventId']);
     }
 
     /**
@@ -59,21 +59,21 @@ class ReceivePaymentXEvent
      * recorded outcome. Safe to call repeatedly and concurrently for the same
      * event: the row lock lets exactly one caller decide it.
      */
-    public function process(string $eventId): WebhookEvent
+    public function processRecordedEvent(string $eventId): WebhookEvent
     {
         return DB::transaction(function () use ($eventId): WebhookEvent {
-            $event = WebhookEvent::query()
+            $webhookEvent = WebhookEvent::query()
                 ->where('provider', self::PROVIDER)
                 ->where('event_id', $eventId)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ($event->status === WebhookEventStatus::Received) {
-                $this->decide($event);
+            if ($webhookEvent->status === WebhookEventStatus::Received) {
+                $this->decideEventOutcome($webhookEvent);
             }
 
-            return $event;
-        }, self::ATTEMPTS);
+            return $webhookEvent;
+        }, self::MAX_TRANSACTION_ATTEMPTS);
     }
 
     /**
@@ -81,11 +81,11 @@ class ReceivePaymentXEvent
      *
      * @param  array{eventId: string, eventType: string, data: array<string, mixed>}  $payload
      */
-    private function record(array $payload): void
+    private function recordEvent(array $payload): void
     {
-        $payloadHash = hash('sha256', $this->canonicalJson($payload));
+        $payloadHash = hash('sha256', $this->toCanonicalJson($payload));
 
-        $inserted = WebhookEvent::query()->insertOrIgnore([
+        $insertedRowCount = WebhookEvent::query()->insertOrIgnore([
             'id' => (string) Str::uuid7(),
             'provider' => self::PROVIDER,
             'event_id' => $payload['eventId'],
@@ -98,16 +98,16 @@ class ReceivePaymentXEvent
             'updated_at' => now(),
         ]);
 
-        if ($inserted === 1) {
+        if ($insertedRowCount === 1) {
             return;
         }
 
-        $existing = WebhookEvent::query()
+        $recordedEvent = WebhookEvent::query()
             ->where('provider', self::PROVIDER)
             ->where('event_id', $payload['eventId'])
             ->firstOrFail();
 
-        if (! hash_equals($existing->payload_hash, $payloadHash)) {
+        if (! hash_equals($recordedEvent->payload_hash, $payloadHash)) {
             Log::warning('PaymentX reused an event ID with a different payload; ignoring the new payload.', [
                 'event_id' => $payload['eventId'],
             ]);
@@ -115,21 +115,21 @@ class ReceivePaymentXEvent
             throw new WebhookEventIdReused;
         }
 
-        WebhookEvent::query()->whereKey($existing->id)->increment('delivery_count');
+        WebhookEvent::query()->whereKey($recordedEvent->id)->increment('delivery_count');
     }
 
     /**
      * Decide a newly received event. Runs with the event row locked.
      */
-    private function decide(WebhookEvent $event): void
+    private function decideEventOutcome(WebhookEvent $webhookEvent): void
     {
-        if ($event->event_type !== self::DEPOSIT_SUCCESS) {
-            $event->recordOutcome(WebhookEventStatus::Ignored, WebhookOutcomeReason::UnsupportedEventType);
+        if ($webhookEvent->event_type !== self::DEPOSIT_SUCCESS_EVENT_TYPE) {
+            $webhookEvent->recordOutcome(WebhookEventStatus::Ignored, WebhookOutcomeReason::UnsupportedEventType);
 
             return;
         }
 
-        $validator = Validator::make((array) ($event->payload['data'] ?? []), [
+        $depositValidator = Validator::make((array) ($webhookEvent->payload['data'] ?? []), [
             'reference' => ['required', 'string', 'max:100', 'regex:/\A[A-Za-z0-9][A-Za-z0-9._:\-]*\z/'],
             'walletId' => ['required', 'string', 'uuid'],
             'amount' => ['required', 'integer:strict', 'min:1'],
@@ -137,100 +137,100 @@ class ReceivePaymentXEvent
             'status' => ['required', 'string'],
         ]);
 
-        if ($validator->fails()) {
-            $this->reject($event, WebhookOutcomeReason::InvalidPayload, ['errors' => $validator->errors()->keys()]);
+        if ($depositValidator->fails()) {
+            $this->rejectEvent($webhookEvent, WebhookOutcomeReason::InvalidPayload, ['errors' => $depositValidator->errors()->keys()]);
 
             return;
         }
 
-        /** @var array{reference: string, walletId: string, amount: int, currency: string, status: string} $deposit */
-        $deposit = $validator->validated();
+        /** @var array{reference: string, walletId: string, amount: int, currency: string, status: string} $depositDetails */
+        $depositDetails = $depositValidator->validated();
 
-        if ($deposit['status'] !== 'successful') {
-            $this->reject($event, WebhookOutcomeReason::DepositNotSuccessful);
-
-            return;
-        }
-
-        if ($deposit['currency'] !== 'NGN') {
-            $this->reject($event, WebhookOutcomeReason::UnsupportedCurrency);
+        if ($depositDetails['status'] !== 'successful') {
+            $this->rejectEvent($webhookEvent, WebhookOutcomeReason::DepositNotSuccessful);
 
             return;
         }
 
-        $wallet = Wallet::query()->with('ledgerAccount')->find($deposit['walletId']);
+        if ($depositDetails['currency'] !== 'NGN') {
+            $this->rejectEvent($webhookEvent, WebhookOutcomeReason::UnsupportedCurrency);
+
+            return;
+        }
+
+        $wallet = Wallet::query()->with('ledgerAccount')->find($depositDetails['walletId']);
 
         if ($wallet === null) {
-            $this->reject($event, WebhookOutcomeReason::WalletNotFound);
+            $this->rejectEvent($webhookEvent, WebhookOutcomeReason::WalletNotFound);
 
             return;
         }
 
-        $this->credit($event, $wallet, $deposit);
+        $this->creditWallet($webhookEvent, $wallet, $depositDetails);
     }
 
     /**
-     * @param  array{reference: string, walletId: string, amount: int, currency: string, status: string}  $deposit
+     * @param  array{reference: string, walletId: string, amount: int, currency: string, status: string}  $depositDetails
      */
-    private function credit(WebhookEvent $event, Wallet $wallet, array $deposit): void
+    private function creditWallet(WebhookEvent $webhookEvent, Wallet $wallet, array $depositDetails): void
     {
-        $clearingAccountId = LedgerAccount::system(SystemAccount::PaymentXClearing)->id;
+        $clearingAccountId = LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing)->id;
         $walletAccountId = $wallet->ledgerAccount->id;
 
         // Lock before looking for an earlier credit of this deposit: a concurrent
         // event for the same reference (even with a different event ID) waits here,
         // then sees this one's committed deposit.
-        $this->ledger->lockAccounts([$clearingAccountId, $walletAccountId]);
+        $this->ledgerPoster->lockAccounts([$clearingAccountId, $walletAccountId]);
 
-        $existing = Deposit::query()
+        $existingDeposit = Deposit::query()
             ->where('provider', self::PROVIDER)
-            ->where('provider_reference', $deposit['reference'])
+            ->where('provider_reference', $depositDetails['reference'])
             ->first();
 
-        if ($existing !== null) {
-            $sameDeposit = $existing->wallet_id === $wallet->id
-                && $existing->amount === $deposit['amount']
-                && $existing->currency === $deposit['currency'];
+        if ($existingDeposit !== null) {
+            $isSameDeposit = $existingDeposit->wallet_id === $wallet->id
+                && $existingDeposit->amount === $depositDetails['amount']
+                && $existingDeposit->currency === $depositDetails['currency'];
 
-            $sameDeposit
-                ? $event->recordOutcome(WebhookEventStatus::Duplicate, depositTransactionId: $existing->transaction_id)
-                : $this->reject($event, WebhookOutcomeReason::ConflictingDepositDetails, ['deposit_transaction_id' => $existing->transaction_id]);
+            $isSameDeposit
+                ? $webhookEvent->recordOutcome(WebhookEventStatus::Duplicate, depositTransactionId: $existingDeposit->transaction_id)
+                : $this->rejectEvent($webhookEvent, WebhookOutcomeReason::ConflictingDepositDetails, ['deposit_transaction_id' => $existingDeposit->transaction_id]);
 
             return;
         }
 
-        $transaction = $this->ledger->post(
+        $ledgerTransaction = $this->ledgerPoster->postTransaction(
             TransactionType::Deposit,
-            $deposit['amount'],
+            $depositDetails['amount'],
             debitAccountId: $clearingAccountId,
             creditAccountId: $walletAccountId,
         );
 
         Deposit::query()->create([
-            'transaction_id' => $transaction->id,
+            'transaction_id' => $ledgerTransaction->id,
             'provider' => self::PROVIDER,
-            'provider_reference' => $deposit['reference'],
+            'provider_reference' => $depositDetails['reference'],
             'wallet_id' => $wallet->id,
-            'amount' => $deposit['amount'],
-            'currency' => $deposit['currency'],
+            'amount' => $depositDetails['amount'],
+            'currency' => $depositDetails['currency'],
         ]);
 
-        $this->notifications->handle($transaction, creditedWalletId: $wallet->id);
+        $this->recordTransactionNotifications->handle($ledgerTransaction, creditedWalletId: $wallet->id);
 
-        $event->recordOutcome(WebhookEventStatus::Processed, depositTransactionId: $transaction->id);
+        $webhookEvent->recordOutcome(WebhookEventStatus::Processed, depositTransactionId: $ledgerTransaction->id);
     }
 
     /**
-     * @param  array<string, mixed>  $context
+     * @param  array<string, mixed>  $logContext
      */
-    private function reject(WebhookEvent $event, WebhookOutcomeReason $reason, array $context = []): void
+    private function rejectEvent(WebhookEvent $webhookEvent, WebhookOutcomeReason $rejectionReason, array $logContext = []): void
     {
-        $event->recordOutcome(WebhookEventStatus::Rejected, $reason);
+        $webhookEvent->recordOutcome(WebhookEventStatus::Rejected, $rejectionReason);
 
         Log::warning('Rejected PaymentX deposit event.', [
-            'event_id' => $event->event_id,
-            'reason' => $reason->value,
-            ...$context,
+            'event_id' => $webhookEvent->event_id,
+            'reason' => $rejectionReason->value,
+            ...$logContext,
         ]);
     }
 
@@ -240,16 +240,16 @@ class ReceivePaymentXEvent
      *
      * @param  array<array-key, mixed>  $payload
      */
-    private function canonicalJson(array $payload): string
+    private function toCanonicalJson(array $payload): string
     {
-        $sort = function (array $value) use (&$sort): array {
-            if (! array_is_list($value)) {
-                ksort($value);
+        $sortKeysRecursively = function (array $unsortedArray) use (&$sortKeysRecursively): array {
+            if (! array_is_list($unsortedArray)) {
+                ksort($unsortedArray);
             }
 
-            return array_map(fn (mixed $item): mixed => is_array($item) ? $sort($item) : $item, $value);
+            return array_map(fn (mixed $nestedValue): mixed => is_array($nestedValue) ? $sortKeysRecursively($nestedValue) : $nestedValue, $unsortedArray);
         };
 
-        return json_encode($sort($payload), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        return json_encode($sortKeysRecursively($payload), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
     }
 }

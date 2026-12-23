@@ -38,7 +38,7 @@ class Notification extends Model
      *
      * @return array{event: string, transactionId: string, walletId: string, amount: int, type: string}
      */
-    public function payload(): array
+    public function toProviderPayload(): array
     {
         return [
             'event' => $this->event,

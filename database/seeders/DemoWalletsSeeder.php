@@ -29,27 +29,27 @@ class DemoWalletsSeeder extends Seeder
 
     public function run(CreateCustomer $createCustomer, CreateWallet $createWallet, RecordOpeningBalance $recordOpeningBalance): void
     {
-        $rows = [];
+        $createdWalletRows = [];
 
-        foreach (self::CUSTOMERS as $email => $definition) {
+        foreach (self::CUSTOMERS as $email => $customerDefinition) {
             if (Customer::query()->where('email', $email)->exists()) {
                 $this->command->warn("{$email} already exists; skipping. Run `php artisan migrate:fresh --seed` for a clean set.");
 
                 continue;
             }
 
-            $customer = $createCustomer->handle($definition['name'], $email);
+            $customer = $createCustomer->handle($customerDefinition['name'], $email);
 
-            foreach ($definition['wallets'] as $openingBalance) {
+            foreach ($customerDefinition['wallets'] as $openingBalance) {
                 $wallet = $createWallet->handle($customer);
                 $recordOpeningBalance->handle($wallet->ledgerAccount->id, $openingBalance);
 
-                $rows[] = [$customer->name, $customer->id, $wallet->id, number_format($openingBalance).' kobo'];
+                $createdWalletRows[] = [$customer->name, $customer->id, $wallet->id, number_format($openingBalance).' kobo'];
             }
         }
 
-        if ($rows !== []) {
-            $this->command->table(['Customer', 'Customer ID', 'Wallet ID', 'Balance'], $rows);
+        if ($createdWalletRows !== []) {
+            $this->command->table(['Customer', 'Customer ID', 'Wallet ID', 'Balance'], $createdWalletRows);
         }
     }
 }

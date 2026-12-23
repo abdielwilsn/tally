@@ -20,15 +20,15 @@ class RetryFailedNotifications extends Command
     {
         $notificationId = $this->argument('id');
 
-        $retried = $resetFailedNotifications->handle($notificationId);
+        $resetNotificationCount = $resetFailedNotifications->handle($notificationId);
 
-        if ($retried === 0) {
+        if ($resetNotificationCount === 0) {
             $this->warn(is_string($notificationId) ? "No failed notification with ID {$notificationId}." : 'No failed notifications.');
 
             return is_string($notificationId) ? self::FAILURE : self::SUCCESS;
         }
 
-        $this->info("Returned {$retried} notification(s) to pending; the sweeper will deliver them.");
+        $this->info("Returned {$resetNotificationCount} notification(s) to pending; the sweeper will deliver them.");
 
         return self::SUCCESS;
     }

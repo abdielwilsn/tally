@@ -31,10 +31,10 @@ final readonly class AttemptNotificationDeliveryInProcess
             app()->instance(NotificationProvider::class, new CrashingNotificationProvider($this->crashWhen));
         }
 
-        $attempt = app(AttemptNotificationDelivery::class);
+        $attemptNotificationDelivery = app(AttemptNotificationDelivery::class);
 
         usleep(max(0, (int) (($this->startAt - microtime(true)) * 1_000_000)));
 
-        return $attempt->handle($this->notificationId);
+        return $attemptNotificationDelivery->handle($this->notificationId);
     }
 }

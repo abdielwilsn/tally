@@ -9,7 +9,7 @@ use Illuminate\Contracts\Bus\Dispatcher;
 
 class QueueDueNotifications
 {
-    public function __construct(private Dispatcher $bus) {}
+    public function __construct(private Dispatcher $jobDispatcher) {}
 
     /**
      * Queue delivery for pending notifications that are due, longest overdue first.
@@ -29,7 +29,7 @@ class QueueDueNotifications
             ->pluck('id');
 
         foreach ($dueNotificationIds as $notificationId) {
-            $this->bus->dispatch(new DeliverNotification($notificationId));
+            $this->jobDispatcher->dispatch(new DeliverNotification($notificationId));
         }
 
         return $dueNotificationIds->count();

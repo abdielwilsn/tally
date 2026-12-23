@@ -2,7 +2,7 @@
 
 namespace App\Modules\Deposits\Console;
 
-use App\Modules\Deposits\Actions\ReprocessStuckEvents;
+use App\Modules\Deposits\Actions\RecoverStuckPaymentXEvents;
 use Illuminate\Console\Command;
 use Throwable;
 
@@ -24,11 +24,11 @@ class ReprocessStuckPaymentXEvents extends Command
 
     protected $description = 'Decide PaymentX events left in "received" by a crash during processing';
 
-    public function handle(ReprocessStuckEvents $reprocessStuckEvents): int
+    public function handle(RecoverStuckPaymentXEvents $recoverStuckPaymentXEvents): int
     {
         $olderThanMinutes = max(1, (int) $this->option('older-than'));
 
-        $stuckEventIds = $reprocessStuckEvents->find($olderThanMinutes, limit: max(1, (int) $this->option('limit')));
+        $stuckEventIds = $recoverStuckPaymentXEvents->findStuckEventIds($olderThanMinutes, limit: max(1, (int) $this->option('limit')));
 
         if ($stuckEventIds->isEmpty()) {
             $this->info("No PaymentX events stuck for {$olderThanMinutes}+ minutes.");
@@ -42,22 +42,22 @@ class ReprocessStuckPaymentXEvents extends Command
             return self::SUCCESS;
         }
 
-        $rows = [];
-        $failures = 0;
+        $outcomeRows = [];
+        $failedEventCount = 0;
 
-        foreach ($reprocessStuckEvents->handle($stuckEventIds) as ['eventId' => $eventId, 'result' => $result]) {
-            if ($result instanceof Throwable) {
-                $failures++;
-                $rows[] = [$eventId, 'failed', $result::class];
+        foreach ($recoverStuckPaymentXEvents->handle($stuckEventIds) as ['eventId' => $eventId, 'eventOrException' => $eventOrException]) {
+            if ($eventOrException instanceof Throwable) {
+                $failedEventCount++;
+                $outcomeRows[] = [$eventId, 'failed', $eventOrException::class];
 
                 continue;
             }
 
-            $rows[] = [$eventId, $result->status->value, $result->outcome_reason->value ?? ''];
+            $outcomeRows[] = [$eventId, $eventOrException->status->value, $eventOrException->outcome_reason->value ?? ''];
         }
 
-        $this->table(['Event ID', 'Outcome', 'Reason'], $rows);
+        $this->table(['Event ID', 'Outcome', 'Reason'], $outcomeRows);
 
-        return $failures === 0 ? self::SUCCESS : self::FAILURE;
+        return $failedEventCount === 0 ? self::SUCCESS : self::FAILURE;
     }
 }

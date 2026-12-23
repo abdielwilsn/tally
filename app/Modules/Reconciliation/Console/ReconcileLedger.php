@@ -29,9 +29,9 @@ class ReconcileLedger extends Command
 
     public function handle(GenerateReconciliationReport $generateReconciliationReport): int
     {
-        $format = $this->option('format');
+        $outputFormat = $this->option('format');
 
-        if (! in_array($format, ['table', 'json'], true)) {
+        if (! in_array($outputFormat, ['table', 'json'], true)) {
             $this->error('The format must be table or json.');
 
             return self::FAILURE;
@@ -50,13 +50,13 @@ class ReconcileLedger extends Command
             includeConsistentWallets: (bool) $this->option('all'),
             limit: max(1, (int) $this->option('limit')),
         );
-        $json = json_encode($report->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $reportJson = json_encode($report->toArray(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         if (is_string($this->option('output')) && $this->option('output') !== '') {
-            File::put($this->option('output'), $json.PHP_EOL);
+            File::put($this->option('output'), $reportJson.PHP_EOL);
         }
 
-        $format === 'json' ? $this->line($json) : $this->renderTables($report);
+        $outputFormat === 'json' ? $this->line($reportJson) : $this->renderTables($report);
 
         if ($report->isConsistent()) {
             return self::SUCCESS;
@@ -64,7 +64,7 @@ class ReconcileLedger extends Command
 
         Log::error('Reconciliation found discrepancies between financial records.', [
             'discrepancies' => $report->discrepancyCount(),
-            'wallet_discrepancies' => $report->walletDiscrepancies,
+            'wallet_discrepancies' => $report->walletDiscrepancyCount,
             'checks' => array_column($report->issues, 'count', 'check'),
         ]);
 
@@ -83,25 +83,25 @@ class ReconcileLedger extends Command
 
         $this->table(
             ['Wallet', 'Recorded', 'Expected', 'Difference', 'Status'],
-            array_map(fn (array $row): array => [$row['walletId'], $row['recordedBalance'], $row['expectedBalance'], $row['difference'], $row['status']], $report->wallets),
+            array_map(fn (array $walletRow): array => [$walletRow['walletId'], $walletRow['recordedBalance'], $walletRow['expectedBalance'], $walletRow['difference'], $walletRow['status']], $report->wallets),
         );
-        $this->line(sprintf('%s wallet(s) checked, %s with a balance discrepancy.', number_format($summary['walletsChecked']), number_format($report->walletDiscrepancies)));
+        $this->line(sprintf('%s wallet(s) checked, %s with a balance discrepancy.', number_format($summary['walletsChecked']), number_format($report->walletDiscrepancyCount)));
 
         $this->table(
             ['System account', 'Recorded', 'Expected', 'Difference', 'Status'],
-            array_map(fn (array $row): array => [$row['account'], $row['recordedBalance'], $row['expectedBalance'], $row['difference'], $row['status']], $report->systemAccounts),
+            array_map(fn (array $systemAccountRow): array => [$systemAccountRow['account'], $systemAccountRow['recordedBalance'], $systemAccountRow['expectedBalance'], $systemAccountRow['difference'], $systemAccountRow['status']], $report->systemAccounts),
         );
 
         $this->table(
             ['Invariant', 'Expected', 'Actual', 'Status'],
-            array_map(fn (array $row): array => [$row['invariant'], $row['expected'], $row['actual'], $row['status']], $report->invariants),
+            array_map(fn (array $invariantRow): array => [$invariantRow['invariant'], $invariantRow['expected'], $invariantRow['actual'], $invariantRow['status']], $report->invariants),
         );
 
         foreach ($report->issues as $issue) {
             $this->warn("{$issue['check']}: {$issue['count']} - {$issue['description']}");
             $this->table(
                 ['Transaction', 'Wallet', 'Detail'],
-                array_map(fn (array $example): array => [$example['transactionId'] ?? '', $example['walletId'] ?? '', $example['detail']], $issue['examples']),
+                array_map(fn (array $issueExample): array => [$issueExample['transactionId'] ?? '', $issueExample['walletId'] ?? '', $issueExample['detail']], $issue['examples']),
             );
         }
 

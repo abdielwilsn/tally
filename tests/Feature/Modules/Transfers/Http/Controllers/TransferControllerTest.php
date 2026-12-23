@@ -239,13 +239,13 @@ describe('store', function () {
         $entriesBefore = DB::table('ledger_entries')->count();
         $this->app->instance(LedgerPoster::class, new class extends LedgerPoster
         {
-            protected function applyEntry(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
+            protected function recordEntryAndUpdateBalance(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
             {
                 if ($direction === EntryDirection::Credit) {
                     throw new RuntimeException('Simulated crash between the debit and the credit.');
                 }
 
-                parent::applyEntry($transaction, $account, $direction, $amount);
+                parent::recordEntryAndUpdateBalance($transaction, $account, $direction, $amount);
             }
         });
 

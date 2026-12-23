@@ -27,10 +27,10 @@ class ExplainTransactionHistory extends Command
 
     protected $description = 'EXPLAIN ANALYZE the transaction history query for representative requests';
 
-    public function handle(WalletTransactionHistory $history): int
+    public function handle(WalletTransactionHistory $walletTransactionHistory): int
     {
-        [$busyWallet, $busyEntries] = $this->walletByActivity(busiest: true);
-        [$typicalWallet, $typicalEntries] = $this->walletByActivity(busiest: false);
+        [$busyWallet, $busyWalletEntryCount] = $this->findWalletByActivity(busiest: true);
+        [$typicalWallet, $typicalWalletEntryCount] = $this->findWalletByActivity(busiest: false);
 
         if ($busyWallet === null || $typicalWallet === null) {
             $this->error('No wallet history found. Run perf:seed-history first.');
@@ -42,30 +42,30 @@ class ExplainTransactionHistory extends Command
         DB::statement('VACUUM (ANALYZE) ledger_entries');
         DB::statement('VACUUM (ANALYZE) transactions');
 
-        $this->info(sprintf('Busy wallet %s has %s entries; typical wallet %s has %s.', $busyWallet->id, number_format($busyEntries), $typicalWallet->id, number_format($typicalEntries)));
+        $this->info(sprintf('Busy wallet %s has %s entries; typical wallet %s has %s.', $busyWallet->id, number_format($busyWalletEntryCount), $typicalWallet->id, number_format($typicalWalletEntryCount)));
 
-        $label = $this->option('save');
-        $runs = max(1, (int) $this->option('runs'));
-        $rows = [];
+        $savedPlanLabel = $this->option('save');
+        $timedRunCount = max(1, (int) $this->option('runs'));
+        $resultRows = [];
 
-        foreach ($this->cases($busyWallet, $typicalWallet) as $key => [$description, $wallet, $filters]) {
-            $sql = $history->query($wallet, $filters)->limit($filters->limit + 1)->toRawSql();
+        foreach ($this->representativeRequests($busyWallet, $typicalWallet) as $requestKey => [$description, $wallet, $filters]) {
+            $historySql = $walletTransactionHistory->buildHistoryQuery($wallet, $filters)->limit($filters->limit + 1)->toRawSql();
 
             // One untimed run to warm the cache, then the timed runs.
-            $this->explain($sql);
-            $timings = collect(range(1, $runs))->map(fn (): array => $this->explain($sql));
-            $median = $timings->sortBy('executionMs')->values()[intdiv($runs, 2)];
+            $this->measureQueryPlan($historySql);
+            $timedRuns = collect(range(1, $timedRunCount))->map(fn (): array => $this->measureQueryPlan($historySql));
+            $medianRun = $timedRuns->sortBy('executionMs')->values()[intdiv($timedRunCount, 2)];
 
-            $rows[] = [$key, $description, sprintf('%.3f', $median['executionMs']), number_format($median['buffers']), $median['rows'], $median['topNodes']];
+            $resultRows[] = [$requestKey, $description, sprintf('%.3f', $medianRun['executionMs']), number_format($medianRun['buffers']), $medianRun['rows'], $medianRun['topNodes']];
 
-            if (is_string($label) && $label !== '') {
-                $plan = collect(DB::select("EXPLAIN (ANALYZE, BUFFERS) {$sql}"))->pluck('QUERY PLAN')->implode("\n");
-                File::ensureDirectoryExists(base_path("docs/performance/{$label}"));
-                File::put(base_path("docs/performance/{$label}/{$key}.txt"), "-- {$description}\n{$sql};\n\n{$plan}\n");
+            if (is_string($savedPlanLabel) && $savedPlanLabel !== '') {
+                $planText = collect(DB::select("EXPLAIN (ANALYZE, BUFFERS) {$historySql}"))->pluck('QUERY PLAN')->implode("\n");
+                File::ensureDirectoryExists(base_path("docs/performance/{$savedPlanLabel}"));
+                File::put(base_path("docs/performance/{$savedPlanLabel}/{$requestKey}.txt"), "-- {$description}\n{$historySql};\n\n{$planText}\n");
             }
         }
 
-        $this->table(['Case', 'Request', 'Median ms', 'Buffers', 'Rows', 'Plan'], $rows);
+        $this->table(['Case', 'Request', 'Median ms', 'Buffers', 'Rows', 'Plan'], $resultRows);
 
         return self::SUCCESS;
     }
@@ -73,71 +73,71 @@ class ExplainTransactionHistory extends Command
     /**
      * @return array<string, array{string, Wallet, TransactionHistoryFilters}>
      */
-    private function cases(Wallet $busyWallet, Wallet $typicalWallet): array
+    private function representativeRequests(Wallet $busyWallet, Wallet $typicalWallet): array
     {
-        $deepCursor = (int) DB::table('ledger_entries')
+        $middleEntryId = (int) DB::table('ledger_entries')
             ->where('ledger_account_id', $busyWallet->ledgerAccount->id)
             ->orderByDesc('id')
-            ->offset(intdiv($this->entryCount($busyWallet), 2))
+            ->offset(intdiv($this->countWalletEntries($busyWallet), 2))
             ->value('id');
         // Leaves fewer than a page of older entries, so the query must reach the wallet's oldest one.
-        $lastPageCursor = (int) DB::table('ledger_entries')
+        $lastPageStartEntryId = (int) DB::table('ledger_entries')
             ->where('ledger_account_id', $typicalWallet->ledgerAccount->id)
             ->orderBy('id')
             ->offset(10)
             ->value('id');
-        $monthStart = now()->utc()->subMonths(6)->startOfMonth();
-        $oldMonthStart = now()->utc()->subMonths(11)->startOfMonth();
+        $sixMonthsAgoStart = now()->utc()->subMonths(6)->startOfMonth();
+        $elevenMonthsAgoStart = now()->utc()->subMonths(11)->startOfMonth();
 
         return [
             '1-first-page' => ['busy wallet, first page', $busyWallet, new TransactionHistoryFilters],
             '2-debit-min-amount' => ['busy wallet, type=debit&minAmount=1000', $busyWallet, new TransactionHistoryFilters(direction: EntryDirection::Debit, minAmount: 1000)],
-            '3-deep-page' => ['busy wallet, page from the middle (cursor)', $busyWallet, new TransactionHistoryFilters(beforeEntryId: $deepCursor)],
-            '4-one-old-month' => ['busy wallet, one month 6 months ago', $busyWallet, new TransactionHistoryFilters(from: $monthStart, to: $monthStart->endOfMonth())],
+            '3-deep-page' => ['busy wallet, page from the middle (cursor)', $busyWallet, new TransactionHistoryFilters(beforeEntryId: $middleEntryId)],
+            '4-one-old-month' => ['busy wallet, one month 6 months ago', $busyWallet, new TransactionHistoryFilters(from: $sixMonthsAgoStart, to: $sixMonthsAgoStart->endOfMonth())],
             '5-deposits' => ['busy wallet, transactionType=deposit', $busyWallet, new TransactionHistoryFilters(transactionType: TransactionType::Deposit)],
             '6-typical-wallet' => ['typical wallet, first page', $typicalWallet, new TransactionHistoryFilters],
-            '7-typical-last-page' => ['typical wallet, its last page (oldest entries)', $typicalWallet, new TransactionHistoryFilters(beforeEntryId: $lastPageCursor)],
-            '8-typical-old-month' => ['typical wallet, one month 11 months ago', $typicalWallet, new TransactionHistoryFilters(from: $oldMonthStart, to: $oldMonthStart->endOfMonth())],
+            '7-typical-last-page' => ['typical wallet, its last page (oldest entries)', $typicalWallet, new TransactionHistoryFilters(beforeEntryId: $lastPageStartEntryId)],
+            '8-typical-old-month' => ['typical wallet, one month 11 months ago', $typicalWallet, new TransactionHistoryFilters(from: $elevenMonthsAgoStart, to: $elevenMonthsAgoStart->endOfMonth())],
         ];
     }
 
     /**
      * @return array{executionMs: float, buffers: int, rows: int, topNodes: string}
      */
-    private function explain(string $sql): array
+    private function measureQueryPlan(string $sql): array
     {
-        $result = json_decode((string) DB::selectOne("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {$sql}")->{'QUERY PLAN'}, true)[0];
-        $plan = $result['Plan'];
+        $explainOutput = json_decode((string) DB::selectOne("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) {$sql}")->{'QUERY PLAN'}, true)[0];
+        $queryPlan = $explainOutput['Plan'];
 
         return [
-            'executionMs' => (float) $result['Execution Time'],
-            'buffers' => (int) ($plan['Shared Hit Blocks'] ?? 0) + (int) ($plan['Shared Read Blocks'] ?? 0),
-            'rows' => (int) $plan['Actual Rows'],
-            'topNodes' => $this->nodeChain($plan),
+            'executionMs' => (float) $explainOutput['Execution Time'],
+            'buffers' => (int) ($queryPlan['Shared Hit Blocks'] ?? 0) + (int) ($queryPlan['Shared Read Blocks'] ?? 0),
+            'rows' => (int) $queryPlan['Actual Rows'],
+            'topNodes' => $this->describePlanNodes($queryPlan),
         ];
     }
 
     /**
      * The plan's spine, outermost node first, e.g. "Limit > Sort > Hash Join".
      *
-     * @param  array<string, mixed>  $plan
+     * @param  array<string, mixed>  $planNode
      */
-    private function nodeChain(array $plan, int $depth = 3): string
+    private function describePlanNodes(array $planNode, int $maxDepth = 3): string
     {
-        $name = (string) $plan['Node Type'].(isset($plan['Index Name']) ? " ({$plan['Index Name']})" : '');
-        $children = $plan['Plans'] ?? [];
+        $nodeDescription = (string) $planNode['Node Type'].(isset($planNode['Index Name']) ? " ({$planNode['Index Name']})" : '');
+        $childNodes = $planNode['Plans'] ?? [];
 
-        return $depth === 1 || ! is_array($children) || $children === []
-            ? $name
-            : $name.' > '.$this->nodeChain($children[0], $depth - 1);
+        return $maxDepth === 1 || ! is_array($childNodes) || $childNodes === []
+            ? $nodeDescription
+            : $nodeDescription.' > '.$this->describePlanNodes($childNodes[0], $maxDepth - 1);
     }
 
     /**
      * @return array{Wallet|null, int}
      */
-    private function walletByActivity(bool $busiest): array
+    private function findWalletByActivity(bool $busiest): array
     {
-        $counts = DB::table('ledger_entries')
+        $entryCountsByWallet = DB::table('ledger_entries')
             ->join('ledger_accounts', 'ledger_accounts.id', '=', 'ledger_entries.ledger_account_id')
             ->where('ledger_accounts.kind', 'customer_wallet')
             ->groupBy('ledger_accounts.wallet_id')
@@ -145,16 +145,16 @@ class ExplainTransactionHistory extends Command
             ->select('ledger_accounts.wallet_id', DB::raw('count(*) AS entries'))
             ->get();
 
-        $row = $busiest ? $counts->first() : $counts->get(intdiv($counts->count(), 2));
+        $selectedWalletRow = $busiest ? $entryCountsByWallet->first() : $entryCountsByWallet->get(intdiv($entryCountsByWallet->count(), 2));
 
-        if ($row === null) {
+        if ($selectedWalletRow === null) {
             return [null, 0];
         }
 
-        return [Wallet::query()->with('ledgerAccount')->find((string) $row->wallet_id), (int) $row->entries];
+        return [Wallet::query()->with('ledgerAccount')->find((string) $selectedWalletRow->wallet_id), (int) $selectedWalletRow->entries];
     }
 
-    private function entryCount(Wallet $wallet): int
+    private function countWalletEntries(Wallet $wallet): int
     {
         return DB::table('ledger_entries')->where('ledger_account_id', $wallet->ledgerAccount->id)->count();
     }

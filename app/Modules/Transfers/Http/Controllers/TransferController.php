@@ -32,22 +32,22 @@ class TransferController extends Controller
      */
     public function store(StoreTransferRequest $request, InitiateTransfer $initiateTransfer): JsonResponse
     {
-        $outcome = $initiateTransfer->handle(
+        $transferOutcome = $initiateTransfer->handle(
             $request->string('sourceWalletId')->value(),
             $request->string('destinationWalletId')->value(),
             $request->integer('amount'),
             $request->string('reference')->value(),
         );
 
-        if ($outcome->wasReplayed) {
+        if ($transferOutcome->wasReplayed) {
             /** @status 200 The original transfer, returned for an identical retry. No money moved. */
-            return (new TransferResource($outcome->transfer))
+            return (new TransferResource($transferOutcome->transfer))
                 ->response()
                 ->header('Idempotent-Replayed', 'true');
         }
 
         /** @status 201 The transfer was completed. */
-        return (new TransferResource($outcome->transfer))
+        return (new TransferResource($transferOutcome->transfer))
             ->response()
             ->setStatusCode(201)
             ->header('Idempotent-Replayed', 'false');

@@ -20,19 +20,19 @@ final class TransactionHistoryCursor
      */
     public static function decode(string $cursor): ?int
     {
-        $json = base64_decode(strtr($cursor, '-_', '+/'), strict: true);
+        $cursorJson = base64_decode(strtr($cursor, '-_', '+/'), strict: true);
 
-        if ($json === false) {
+        if ($cursorJson === false) {
             return null;
         }
 
         try {
-            $decoded = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+            $cursorData = json_decode($cursorJson, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             return null;
         }
 
-        $beforeEntryId = is_array($decoded) ? ($decoded['before'] ?? null) : null;
+        $beforeEntryId = is_array($cursorData) ? ($cursorData['before'] ?? null) : null;
 
         return is_int($beforeEntryId) && $beforeEntryId > 0 ? $beforeEntryId : null;
     }

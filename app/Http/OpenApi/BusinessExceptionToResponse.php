@@ -31,16 +31,16 @@ class BusinessExceptionToResponse extends ExceptionToResponseExtension
             return null;
         }
 
-        $exception = $this->instantiate($type->name);
+        $exception = $this->instantiateException($type->name);
 
-        $body = (new OpenApiTypes\ObjectType)
+        $responseBodySchema = (new OpenApiTypes\ObjectType)
             ->addProperty('message', (new OpenApiTypes\StringType)->setDescription('Human-readable explanation.')->example($exception->getMessage() ?: null))
             ->addProperty('code', (new OpenApiTypes\StringType)->enum([$exception->errorCode()])->setDescription('Stable machine-readable error code.'))
             ->setRequired(['message', 'code']);
 
-        return Response::make($exception->status())
+        return Response::make($exception->httpStatus())
             ->setDescription(Str::headline(class_basename($type->name)))
-            ->setContent('application/json', Schema::fromType($body));
+            ->setContent('application/json', Schema::fromType($responseBodySchema));
     }
 
     public function reference(ObjectType $type): Reference
@@ -49,15 +49,15 @@ class BusinessExceptionToResponse extends ExceptionToResponseExtension
     }
 
     /**
-     * @param  class-string<BusinessException>  $class
+     * @param  class-string<BusinessException>  $exceptionClass
      */
-    private function instantiate(string $class): BusinessException
+    private function instantiateException(string $exceptionClass): BusinessException
     {
-        $reflection = new ReflectionClass($class);
-        $constructor = $reflection->getConstructor();
+        $exceptionReflection = new ReflectionClass($exceptionClass);
+        $constructor = $exceptionReflection->getConstructor();
 
         return $constructor === null || $constructor->getNumberOfRequiredParameters() === 0
-            ? $reflection->newInstance()
-            : $reflection->newInstanceWithoutConstructor();
+            ? $exceptionReflection->newInstance()
+            : $exceptionReflection->newInstanceWithoutConstructor();
     }
 }

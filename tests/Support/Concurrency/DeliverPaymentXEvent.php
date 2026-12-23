@@ -24,14 +24,14 @@ final readonly class DeliverPaymentXEvent
      */
     public function __invoke(): array
     {
-        $receive = app(ReceivePaymentXEvent::class);
+        $receivePaymentXEvent = app(ReceivePaymentXEvent::class);
 
         usleep(max(0, (int) (($this->startAt - microtime(true)) * 1_000_000)));
 
         try {
-            $event = $receive->handle($this->event);
+            $webhookEvent = $receivePaymentXEvent->handle($this->event);
 
-            return ['status' => $event->status->value, 'depositTransactionId' => $event->deposit_transaction_id, 'error' => null];
+            return ['status' => $webhookEvent->status->value, 'depositTransactionId' => $webhookEvent->deposit_transaction_id, 'error' => null];
         } catch (Throwable $exception) {
             return ['status' => 'error', 'depositTransactionId' => null, 'error' => $exception::class.': '.$exception->getMessage()];
         }

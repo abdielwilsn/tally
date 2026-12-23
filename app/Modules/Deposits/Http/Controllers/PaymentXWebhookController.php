@@ -41,14 +41,14 @@ class PaymentXWebhookController extends Controller
     #[Response(503, 'No webhook secret configured: every webhook is refused.', type: 'array{message: string, code: "webhook_not_configured"}')]
     public function store(PaymentXWebhookRequest $request, ReceivePaymentXEvent $receivePaymentXEvent): JsonResponse
     {
-        $event = $receivePaymentXEvent->handle($request->event());
+        $webhookEvent = $receivePaymentXEvent->handle($request->eventPayload());
 
-        $status = match (true) {
-            $event->status !== WebhookEventStatus::Rejected => 200,
-            $event->outcome_reason === WebhookOutcomeReason::ConflictingDepositDetails => 409,
+        $httpStatus = match (true) {
+            $webhookEvent->status !== WebhookEventStatus::Rejected => 200,
+            $webhookEvent->outcome_reason === WebhookOutcomeReason::ConflictingDepositDetails => 409,
             default => 422,
         };
 
-        return (new WebhookEventResource($event))->response()->setStatusCode($status);
+        return (new WebhookEventResource($webhookEvent))->response()->setStatusCode($httpStatus);
     }
 }

@@ -35,9 +35,9 @@ final readonly class AttemptTransfer
         usleep(max(0, (int) (($this->startAt - microtime(true)) * 1_000_000)));
 
         try {
-            $result = $initiateTransfer->handle($this->sourceWalletId, $this->destinationWalletId, $this->amount, $this->reference);
+            $transferOutcome = $initiateTransfer->handle($this->sourceWalletId, $this->destinationWalletId, $this->amount, $this->reference);
 
-            return ['outcome' => $result->wasReplayed ? 'replayed' : 'created', 'transferId' => $result->transfer->transaction_id, 'error' => null];
+            return ['outcome' => $transferOutcome->wasReplayed ? 'replayed' : 'created', 'transferId' => $transferOutcome->transfer->transaction_id, 'error' => null];
         } catch (InsufficientFunds) {
             return ['outcome' => 'insufficient_funds', 'transferId' => null, 'error' => null];
         } catch (TransferReferenceConflict) {

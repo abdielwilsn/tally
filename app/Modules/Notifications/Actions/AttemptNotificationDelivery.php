@@ -13,7 +13,7 @@ use Throwable;
 
 class AttemptNotificationDelivery
 {
-    public function __construct(private NotificationProvider $provider) {}
+    public function __construct(private NotificationProvider $notificationProvider) {}
 
     /**
      * Make one delivery attempt, if this worker wins the notification.
@@ -36,27 +36,27 @@ class AttemptNotificationDelivery
      */
     public function handle(string $notificationId): string
     {
-        $attempt = $this->claim($notificationId);
+        $attemptNumber = $this->claimNextAttempt($notificationId);
 
-        if ($attempt === null) {
+        if ($attemptNumber === null) {
             return 'skipped';
         }
 
         $notification = Notification::query()->findOrFail($notificationId);
 
         try {
-            $this->provider->send($notification->id, $notification->payload());
+            $this->notificationProvider->send($notification->id, $notification->toProviderPayload());
         } catch (Throwable $exception) {
-            return $this->recordFailure($notification, $attempt, $exception);
+            return $this->recordFailedAttempt($notification, $attemptNumber, $exception);
         }
 
-        $this->recordOutcome($notification->id, $attempt, [
+        $this->recordOutcomeIfAttemptIsCurrent($notification->id, $attemptNumber, [
             'status' => NotificationStatus::Delivered,
             'delivered_at' => now(),
             'next_attempt_at' => null,
         ]);
 
-        Log::info('Delivered a notification.', ['notification_id' => $notification->id, 'attempt' => $attempt]);
+        Log::info('Delivered a notification.', ['notification_id' => $notification->id, 'attempt' => $attemptNumber]);
 
         return 'delivered';
     }
@@ -64,11 +64,11 @@ class AttemptNotificationDelivery
     /**
      * @return int|null the attempt number now owned by this worker, or null if another worker owns it or it is not due
      */
-    private function claim(string $notificationId): ?int
+    private function claimNextAttempt(string $notificationId): ?int
     {
         $now = now();
 
-        $claimed = DB::selectOne(<<<'SQL'
+        $claimedRow = DB::selectOne(<<<'SQL'
             UPDATE notifications
             SET attempts = attempts + 1, next_attempt_at = ?, updated_at = ?
             WHERE id = ? AND status = ? AND next_attempt_at <= ?
@@ -81,59 +81,59 @@ class AttemptNotificationDelivery
             $now,
         ]);
 
-        return $claimed === null ? null : (int) $claimed->attempts;
+        return $claimedRow === null ? null : (int) $claimedRow->attempts;
     }
 
     /**
      * @return 'retrying'|'failed'
      */
-    private function recordFailure(Notification $notification, int $attempt, Throwable $exception): string
+    private function recordFailedAttempt(Notification $notification, int $attemptNumber, Throwable $exception): string
     {
-        $error = Str::limit($exception::class.': '.$exception->getMessage(), 1000);
-        $context = ['notification_id' => $notification->id, 'attempt' => $attempt, 'error' => $error];
+        $errorSummary = Str::limit($exception::class.': '.$exception->getMessage(), 1000);
+        $logContext = ['notification_id' => $notification->id, 'attempt' => $attemptNumber, 'error' => $errorSummary];
 
-        if ($attempt >= config()->integer('notifications.max_attempts')) {
-            $this->recordOutcome($notification->id, $attempt, [
+        if ($attemptNumber >= config()->integer('notifications.max_attempts')) {
+            $this->recordOutcomeIfAttemptIsCurrent($notification->id, $attemptNumber, [
                 'status' => NotificationStatus::Failed,
-                'last_error' => $error,
+                'last_error' => $errorSummary,
                 'failed_at' => now(),
                 'next_attempt_at' => null,
             ]);
 
-            Log::error('A notification exhausted its delivery attempts.', $context);
+            Log::error('A notification exhausted its delivery attempts.', $logContext);
 
             return 'failed';
         }
 
-        $retryAt = $this->retryAt($attempt);
+        $nextAttemptAt = $this->calculateNextAttemptTime($attemptNumber);
 
-        $this->recordOutcome($notification->id, $attempt, [
-            'last_error' => $error,
-            'next_attempt_at' => $retryAt,
+        $this->recordOutcomeIfAttemptIsCurrent($notification->id, $attemptNumber, [
+            'last_error' => $errorSummary,
+            'next_attempt_at' => $nextAttemptAt,
         ]);
 
-        Log::warning('A notification delivery attempt failed; it will be retried.', [...$context, 'retry_at' => $retryAt->toIso8601String()]);
+        Log::warning('A notification delivery attempt failed; it will be retried.', [...$logContext, 'retry_at' => $nextAttemptAt->toIso8601String()]);
 
         return 'retrying';
     }
 
-    private function retryAt(int $failedAttempt): CarbonImmutable
+    private function calculateNextAttemptTime(int $failedAttemptNumber): CarbonImmutable
     {
-        /** @var list<int> $backoff */
-        $backoff = config()->array('notifications.backoff_seconds');
+        /** @var list<int> $backoffSeconds */
+        $backoffSeconds = config()->array('notifications.backoff_seconds');
 
-        return now()->addSeconds($backoff[min($failedAttempt, count($backoff)) - 1] ?? 60);
+        return now()->addSeconds($backoffSeconds[min($failedAttemptNumber, count($backoffSeconds)) - 1] ?? 60);
     }
 
     /**
-     * @param  array<string, mixed>  $attributes
+     * @param  array<string, mixed>  $outcomeColumns
      */
-    private function recordOutcome(string $notificationId, int $attempt, array $attributes): void
+    private function recordOutcomeIfAttemptIsCurrent(string $notificationId, int $attemptNumber, array $outcomeColumns): void
     {
         Notification::query()
             ->whereKey($notificationId)
             ->where('status', NotificationStatus::Pending)
-            ->where('attempts', $attempt)
-            ->update($attributes);
+            ->where('attempts', $attemptNumber)
+            ->update($outcomeColumns);
     }
 }

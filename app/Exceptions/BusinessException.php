@@ -17,7 +17,7 @@ abstract class BusinessException extends RuntimeException
     /**
      * The HTTP status code returned to the client.
      */
-    abstract public function status(): int;
+    abstract public function httpStatus(): int;
 
     /**
      * A stable machine-readable error code, e.g. "insufficient_funds".
@@ -32,6 +32,6 @@ abstract class BusinessException extends RuntimeException
         return response()->json([
             'message' => $this->getMessage(),
             'code' => $this->errorCode(),
-        ], $this->status());
+        ], $this->httpStatus());
     }
 }

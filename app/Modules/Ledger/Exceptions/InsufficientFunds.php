@@ -11,7 +11,7 @@ class InsufficientFunds extends BusinessException
         parent::__construct('The source wallet does not have enough funds for this transaction.');
     }
 
-    public function status(): int
+    public function httpStatus(): int
     {
         return 422;
     }

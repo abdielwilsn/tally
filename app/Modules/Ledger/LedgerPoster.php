@@ -35,23 +35,23 @@ class LedgerPoster
      */
     public function lockAccounts(array $accountIds): array
     {
-        $this->assertInsideTransaction();
+        $this->assertInsideDatabaseTransaction();
 
         $accountIds = array_values(array_unique($accountIds));
         sort($accountIds);
 
-        $accounts = LedgerAccount::query()
+        $lockedAccounts = LedgerAccount::query()
             ->whereKey($accountIds)
             ->orderBy('id')
             ->lockForUpdate()
             ->get()
             ->keyBy('id');
 
-        if ($accounts->count() !== count($accountIds)) {
+        if ($lockedAccounts->count() !== count($accountIds)) {
             throw new LogicException('Cannot lock unknown ledger accounts.');
         }
 
-        return $accounts->all();
+        return $lockedAccounts->all();
     }
 
     /**
@@ -59,7 +59,7 @@ class LedgerPoster
      *
      * @throws InsufficientFunds when a customer wallet account would go negative
      */
-    public function post(TransactionType $type, int $amount, string $debitAccountId, string $creditAccountId): Transaction
+    public function postTransaction(TransactionType $transactionType, int $amount, string $debitAccountId, string $creditAccountId): Transaction
     {
         if ($amount <= 0) {
             throw new InvalidArgumentException('Ledger amounts must be positive integers in kobo.');
@@ -69,9 +69,9 @@ class LedgerPoster
             throw new InvalidArgumentException('A transaction must move money between two different accounts.');
         }
 
-        $accounts = $this->lockAccounts([$debitAccountId, $creditAccountId]);
-        $debitAccount = $accounts[$debitAccountId];
-        $creditAccount = $accounts[$creditAccountId];
+        $lockedAccounts = $this->lockAccounts([$debitAccountId, $creditAccountId]);
+        $debitAccount = $lockedAccounts[$debitAccountId];
+        $creditAccount = $lockedAccounts[$creditAccountId];
 
         // Checked against the locked row, so no concurrent posting can spend the same funds.
         if ($debitAccount->isCustomerWallet() && $debitAccount->balance < $amount) {
@@ -79,13 +79,13 @@ class LedgerPoster
         }
 
         $transaction = Transaction::query()->create([
-            'type' => $type,
+            'type' => $transactionType,
             'amount' => $amount,
             'correlation_id' => Context::get('correlation_id'),
         ]);
 
-        $this->applyEntry($transaction, $debitAccount, EntryDirection::Debit, $amount);
-        $this->applyEntry($transaction, $creditAccount, EntryDirection::Credit, $amount);
+        $this->recordEntryAndUpdateBalance($transaction, $debitAccount, EntryDirection::Debit, $amount);
+        $this->recordEntryAndUpdateBalance($transaction, $creditAccount, EntryDirection::Credit, $amount);
 
         // Run the deferred "debits equal credits" check now rather than at COMMIT,
         // so an unbalanced posting fails here, inside the caller's code. Then
@@ -103,20 +103,20 @@ class LedgerPoster
      *
      * balance = credits - debits, for every account.
      */
-    protected function applyEntry(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
+    protected function recordEntryAndUpdateBalance(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
     {
-        $delta = $direction === EntryDirection::Credit ? $amount : -$amount;
-        $expectedBalance = $account->balance + $delta;
+        $balanceChange = $direction === EntryDirection::Credit ? $amount : -$amount;
+        $expectedBalance = $account->balance + $balanceChange;
 
         // Relative update, so the non-negative CHECK constraint still protects the
         // stored balance even if a future change broke the locking above.
-        $updated = DB::selectOne(
+        $updatedAccountRow = DB::selectOne(
             'UPDATE ledger_accounts SET balance = balance + ?, updated_at = now() WHERE id = ? RETURNING balance',
-            [$delta, $account->id],
+            [$balanceChange, $account->id],
         );
 
         // With the row locked, nobody else can have moved the balance since we read it.
-        if ((int) $updated->balance !== $expectedBalance) {
+        if ((int) $updatedAccountRow->balance !== $expectedBalance) {
             throw new LogicException("Ledger account {$account->id} changed while it was locked.");
         }
 
@@ -132,7 +132,7 @@ class LedgerPoster
         $account->syncOriginalAttribute('balance');
     }
 
-    private function assertInsideTransaction(): void
+    private function assertInsideDatabaseTransaction(): void
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('Ledger postings must run inside a database transaction.');

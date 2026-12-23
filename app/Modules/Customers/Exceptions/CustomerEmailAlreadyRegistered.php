@@ -11,7 +11,7 @@ class CustomerEmailAlreadyRegistered extends BusinessException
         parent::__construct('A customer with this email address already exists.');
     }
 
-    public function status(): int
+    public function httpStatus(): int
     {
         return 409;
     }

@@ -48,30 +48,30 @@ class SimulatedNotificationProvider implements NotificationProvider
     }
 
     /**
-     * Switch availability. For "flaky", the next $failures sends are refused.
+     * Switch availability. For "flaky", the next $failuresBeforeRecovery sends are refused.
      */
-    public function switchTo(string $mode, int $failures = 0): void
+    public function switchToMode(string $mode, int $failuresBeforeRecovery = 0): void
     {
         $this->cache->forever(self::MODE_KEY, $mode);
-        $this->cache->forever(self::REMAINING_FAILURES_KEY, $mode === self::FLAKY ? max(0, $failures) : 0);
+        $this->cache->forever(self::REMAINING_FAILURES_KEY, $mode === self::FLAKY ? max(0, $failuresBeforeRecovery) : 0);
     }
 
     /**
      * @return array{mode: string, remainingFailures: int}
      */
-    public function status(): array
+    public function currentStatus(): array
     {
         return [
-            'mode' => $this->mode(),
+            'mode' => $this->currentMode(),
             'remainingFailures' => (int) $this->cache->get(self::REMAINING_FAILURES_KEY, 0),
         ];
     }
 
-    private function mode(): string
+    private function currentMode(): string
     {
-        $mode = $this->cache->get(self::MODE_KEY, self::UP);
+        $storedMode = $this->cache->get(self::MODE_KEY, self::UP);
 
-        return is_string($mode) ? $mode : self::UP;
+        return is_string($storedMode) ? $storedMode : self::UP;
     }
 
     /**
@@ -79,19 +79,19 @@ class SimulatedNotificationProvider implements NotificationProvider
      */
     private function refuseIfUnavailable(): void
     {
-        $mode = $this->mode();
+        $currentMode = $this->currentMode();
 
-        if ($mode === self::DOWN) {
+        if ($currentMode === self::DOWN) {
             throw new NotificationProviderUnavailable('Simulated provider outage.');
         }
 
-        if ($mode === self::FLAKY) {
+        if ($currentMode === self::FLAKY) {
             // decrement() is atomic, so concurrent workers never share one remaining failure.
             if ((int) $this->cache->decrement(self::REMAINING_FAILURES_KEY) >= 0) {
                 throw new NotificationProviderUnavailable('Simulated temporary provider failure.');
             }
 
-            $this->switchTo(self::UP);
+            $this->switchToMode(self::UP);
         }
     }
 }

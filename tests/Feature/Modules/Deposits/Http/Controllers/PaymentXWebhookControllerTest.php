@@ -47,7 +47,7 @@ it('books the deposit against the PaymentX clearing account', function () {
     $transactionId = $this->sendPaymentXWebhook($this->paymentXEvent($wallet->id))->json('data.depositTransactionId');
 
     $transaction = Transaction::query()->with('entries')->findOrFail($transactionId);
-    $clearing = LedgerAccount::system(SystemAccount::PaymentXClearing);
+    $clearing = LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing);
     expect($transaction->type->value)->toBe('deposit');
     expect($transaction->entries->sortBy('id')->map->only('ledger_account_id', 'direction', 'amount')->values()->toArray())->toBe([
         ['ledger_account_id' => $clearing->id, 'direction' => EntryDirection::Debit, 'amount' => 25000],
@@ -190,13 +190,13 @@ it('leaves the event received after a crash mid-processing and credits once on r
     $event = $this->paymentXEvent($wallet->id, eventId: 'evt-001');
     $this->app->instance(LedgerPoster::class, new class extends LedgerPoster
     {
-        protected function applyEntry(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
+        protected function recordEntryAndUpdateBalance(Transaction $transaction, LedgerAccount $account, EntryDirection $direction, int $amount): void
         {
             if ($direction === EntryDirection::Credit) {
                 throw new RuntimeException('Simulated crash between the debit and the credit.');
             }
 
-            parent::applyEntry($transaction, $account, $direction, $amount);
+            parent::recordEntryAndUpdateBalance($transaction, $account, $direction, $amount);
         }
     });
 
@@ -204,7 +204,7 @@ it('leaves the event received after a crash mid-processing and credits once on r
 
     $this->assertDatabaseHas('webhook_events', ['event_id' => 'evt-001', 'status' => 'received', 'deposit_transaction_id' => null]);
     expect(depositWalletBalance($wallet))->toBe(0)
-        ->and(LedgerAccount::system(SystemAccount::PaymentXClearing)->balance)->toBe(0)
+        ->and(LedgerAccount::findSystemAccount(SystemAccount::PaymentXClearing)->balance)->toBe(0)
         ->and(Deposit::query()->count())->toBe(0);
 
     $this->app->forgetInstance(LedgerPoster::class);

@@ -51,7 +51,7 @@ class PaymentXWebhookRequest extends FormRequest
      *
      * @return array{eventId: string, eventType: string, data: array<string, mixed>}
      */
-    public function event(): array
+    public function eventPayload(): array
     {
         /** @var array{eventId: string, eventType: string, data: array<string, mixed>} */
         return $this->json()->all();

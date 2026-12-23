@@ -25,14 +25,14 @@ class NotFoundToResponse extends ExceptionToResponseExtension
 
     public function toResponse(Type $type): Response
     {
-        $body = (new OpenApiTypes\ObjectType)
+        $responseBodySchema = (new OpenApiTypes\ObjectType)
             ->addProperty('message', (new OpenApiTypes\StringType)->example('Resource not found.'))
             ->addProperty('code', (new OpenApiTypes\StringType)->enum(['not_found']))
             ->setRequired(['message', 'code']);
 
         return Response::make(404)
             ->setDescription('Not found')
-            ->setContent('application/json', Schema::fromType($body));
+            ->setContent('application/json', Schema::fromType($responseBodySchema));
     }
 
     public function reference(ObjectType $type): Reference

@@ -16,9 +16,9 @@ use Throwable;
 
 class RecordTransactionNotifications
 {
-    private const string EVENT = 'transaction.completed';
+    private const string TRANSACTION_COMPLETED_EVENT = 'transaction.completed';
 
-    public function __construct(private Dispatcher $bus) {}
+    public function __construct(private Dispatcher $jobDispatcher) {}
 
     /**
      * Write the outbox rows for a money movement, inside its transaction.
@@ -36,20 +36,20 @@ class RecordTransactionNotifications
             throw new LogicException('Notifications must be recorded in the same transaction as the money movement.');
         }
 
-        $recipients = array_filter([
+        $walletIdsByDirection = array_filter([
             EntryDirection::Debit->value => $debitedWalletId,
             EntryDirection::Credit->value => $creditedWalletId,
         ]);
 
         $now = now();
-        $rows = [];
+        $notificationRows = [];
 
-        foreach ($recipients as $direction => $walletId) {
-            $rows[] = [
+        foreach ($walletIdsByDirection as $direction => $walletId) {
+            $notificationRows[] = [
                 'id' => (string) Str::uuid7(),
                 'transaction_id' => $transaction->id,
                 'wallet_id' => $walletId,
-                'event' => self::EVENT,
+                'event' => self::TRANSACTION_COMPLETED_EVENT,
                 'direction' => $direction,
                 'amount' => $transaction->amount,
                 'status' => NotificationStatus::Pending->value,
@@ -59,21 +59,21 @@ class RecordTransactionNotifications
             ];
         }
 
-        Notification::query()->insert($rows);
+        Notification::query()->insert($notificationRows);
 
-        $notificationIds = array_column($rows, 'id');
+        $notificationIds = array_column($notificationRows, 'id');
 
-        DB::afterCommit(fn () => $this->queueDelivery($notificationIds));
+        DB::afterCommit(fn () => $this->queueDeliveryJobs($notificationIds));
     }
 
     /**
      * @param  list<string>  $notificationIds
      */
-    private function queueDelivery(array $notificationIds): void
+    private function queueDeliveryJobs(array $notificationIds): void
     {
         foreach ($notificationIds as $notificationId) {
             try {
-                $this->bus->dispatch(new DeliverNotification($notificationId));
+                $this->jobDispatcher->dispatch(new DeliverNotification($notificationId));
             } catch (Throwable $exception) {
                 Log::warning('Could not queue a notification; the sweeper will queue it.', [
                     'notification_id' => $notificationId,

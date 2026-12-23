@@ -69,8 +69,8 @@ class ListWalletTransactionsRequest extends FormRequest
                     return;
                 }
 
-                $from = $this->boundary('from', endOfDay: false);
-                $to = $this->boundary('to', endOfDay: true);
+                $from = $this->parseDateBoundary('from', endOfDay: false);
+                $to = $this->parseDateBoundary('to', endOfDay: true);
 
                 if ($from !== null && $to !== null && $to->lessThan($from)) {
                     $validator->errors()->add('to', 'The to date must not be before the from date.');
@@ -107,8 +107,8 @@ class ListWalletTransactionsRequest extends FormRequest
         return new TransactionHistoryFilters(
             direction: $this->enum('type', EntryDirection::class),
             transactionType: $this->enum('transactionType', TransactionType::class),
-            from: $this->boundary('from', endOfDay: false),
-            to: $this->boundary('to', endOfDay: true),
+            from: $this->parseDateBoundary('from', endOfDay: false),
+            to: $this->parseDateBoundary('to', endOfDay: true),
             minAmount: $this->filled('minAmount') ? $this->integer('minAmount') : null,
             maxAmount: $this->filled('maxAmount') ? $this->integer('maxAmount') : null,
             limit: $this->filled('limit') ? $this->integer('limit') : self::DEFAULT_LIMIT,
@@ -116,20 +116,20 @@ class ListWalletTransactionsRequest extends FormRequest
         );
     }
 
-    private function boundary(string $key, bool $endOfDay): ?CarbonImmutable
+    private function parseDateBoundary(string $fieldName, bool $endOfDay): ?CarbonImmutable
     {
-        if (! $this->filled($key)) {
+        if (! $this->filled($fieldName)) {
             return null;
         }
 
-        $value = $this->string($key)->value();
+        $dateInput = $this->string($fieldName)->value();
 
-        if (strlen($value) === 10) {
-            $day = CarbonImmutable::createFromFormat('!Y-m-d', $value, 'UTC');
+        if (strlen($dateInput) === 10) {
+            $startOfDay = CarbonImmutable::createFromFormat('!Y-m-d', $dateInput, 'UTC');
 
-            return $endOfDay ? $day->endOfDay() : $day;
+            return $endOfDay ? $startOfDay->endOfDay() : $startOfDay;
         }
 
-        return CarbonImmutable::parse($value);
+        return CarbonImmutable::parse($dateInput);
     }
 }

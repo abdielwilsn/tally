@@ -20,7 +20,7 @@ final readonly class ReconciliationReport
     /**
      * @param  array{openingBalances: TypeTotals, deposits: TypeTotals, transfers: TypeTotals, walletsChecked: int}  $totals
      * @param  list<WalletRow>  $wallets  only discrepancies, unless every wallet was requested
-     * @param  int  $walletDiscrepancies  across every checked wallet, even when the list is capped
+     * @param  int  $walletDiscrepancyCount  across every checked wallet, even when the list is capped
      * @param  list<SystemAccountRow>  $systemAccounts
      * @param  list<InvariantRow>  $invariants
      * @param  list<IssueGroup>  $issues  only checks that found something
@@ -29,7 +29,7 @@ final readonly class ReconciliationReport
         public CarbonImmutable $generatedAt,
         public array $totals,
         public array $wallets,
-        public int $walletDiscrepancies,
+        public int $walletDiscrepancyCount,
         public array $systemAccounts,
         public array $invariants,
         public array $issues,
@@ -37,9 +37,9 @@ final readonly class ReconciliationReport
 
     public function discrepancyCount(): int
     {
-        return $this->walletDiscrepancies
-            + count(array_filter($this->systemAccounts, fn (array $row): bool => $row['status'] === 'discrepancy'))
-            + count(array_filter($this->invariants, fn (array $row): bool => $row['status'] === 'discrepancy'))
+        return $this->walletDiscrepancyCount
+            + count(array_filter($this->systemAccounts, fn (array $systemAccountRow): bool => $systemAccountRow['status'] === 'discrepancy'))
+            + count(array_filter($this->invariants, fn (array $invariantRow): bool => $invariantRow['status'] === 'discrepancy'))
             + array_sum(array_column($this->issues, 'count'));
     }
 

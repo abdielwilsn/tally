@@ -20,7 +20,7 @@ it('notifies both wallets after a transfer with the documented payload', functio
     $transfer = app(InitiateTransfer::class)->handle($source->id, $destination->id, 5000, 'TRF-2026-00001')->transfer;
 
     $notifications = Notification::query()->orderBy('direction', 'desc')->get();
-    expect($notifications->map->payload()->all())->toBe([
+    expect($notifications->map->toProviderPayload()->all())->toBe([
         ['event' => 'transaction.completed', 'transactionId' => $transfer->transaction_id, 'walletId' => $source->id, 'amount' => 5000, 'type' => 'debit'],
         ['event' => 'transaction.completed', 'transactionId' => $transfer->transaction_id, 'walletId' => $destination->id, 'amount' => 5000, 'type' => 'credit'],
     ]);
@@ -35,7 +35,7 @@ it('notifies only the receiving wallet after a deposit', function () {
 
     $this->sendPaymentXWebhook($this->paymentXEvent($wallet->id))->assertOk();
 
-    expect(Notification::query()->sole()->payload())->toMatchArray(['walletId' => $wallet->id, 'amount' => 25000, 'type' => 'credit']);
+    expect(Notification::query()->sole()->toProviderPayload())->toMatchArray(['walletId' => $wallet->id, 'amount' => 25000, 'type' => 'credit']);
 });
 
 it('does not notify again for a replayed transfer or a redelivered deposit', function () {
@@ -120,7 +120,7 @@ it('keeps the transfer when queueing delivery fails, and the sweeper delivers la
 });
 
 it('keeps the transfer when the provider is down, leaving its notifications to be retried', function () {
-    app(SimulatedNotificationProvider::class)->switchTo(SimulatedNotificationProvider::DOWN);
+    app(SimulatedNotificationProvider::class)->switchToMode(SimulatedNotificationProvider::DOWN);
     $source = Wallet::factory()->withBalance(10000)->create();
     $destination = Wallet::factory()->create();
 

@@ -21,9 +21,9 @@ class DispatchDueNotifications extends Command
 
     public function handle(QueueDueNotifications $queueDueNotifications): int
     {
-        $queued = $queueDueNotifications->handle(limit: max(1, (int) $this->option('limit')));
+        $queuedNotificationCount = $queueDueNotifications->handle(limit: max(1, (int) $this->option('limit')));
 
-        $this->info("Queued {$queued} due notification(s).");
+        $this->info("Queued {$queuedNotificationCount} due notification(s).");
 
         return self::SUCCESS;
     }

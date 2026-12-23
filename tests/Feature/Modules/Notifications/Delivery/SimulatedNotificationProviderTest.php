@@ -26,11 +26,11 @@ it('accepts a notification once and counts repeated IDs as duplicates', function
 
 it('refuses everything while down and accepts again once back up', function () {
     $provider = app(SimulatedNotificationProvider::class);
-    $provider->switchTo(SimulatedNotificationProvider::DOWN);
+    $provider->switchToMode(SimulatedNotificationProvider::DOWN);
 
     expect(fn () => $provider->send((string) Str::uuid(), providerPayload()))->toThrow(NotificationProviderUnavailable::class);
 
-    $provider->switchTo(SimulatedNotificationProvider::UP);
+    $provider->switchToMode(SimulatedNotificationProvider::UP);
     $provider->send((string) Str::uuid(), providerPayload());
 
     expect(DB::table('simulated_provider_receipts')->count())->toBe(1);
@@ -38,7 +38,7 @@ it('refuses everything while down and accepts again once back up', function () {
 
 it('refuses the configured number of sends when flaky, then recovers on its own', function () {
     $provider = app(SimulatedNotificationProvider::class);
-    $provider->switchTo(SimulatedNotificationProvider::FLAKY, failures: 2);
+    $provider->switchToMode(SimulatedNotificationProvider::FLAKY, failuresBeforeRecovery: 2);
 
     $outcomes = collect(range(1, 4))->map(function () use ($provider): string {
         try {
@@ -51,7 +51,7 @@ it('refuses the configured number of sends when flaky, then recovers on its own'
     });
 
     expect($outcomes->all())->toBe(['refused', 'refused', 'accepted', 'accepted'])
-        ->and($provider->status())->toBe(['mode' => 'up', 'remainingFailures' => 0]);
+        ->and($provider->currentStatus())->toBe(['mode' => 'up', 'remainingFailures' => 0]);
 });
 
 it('switches mode from the command line and rejects unknown modes', function () {
