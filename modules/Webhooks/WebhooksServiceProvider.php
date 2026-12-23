@@ -22,9 +22,11 @@ class WebhooksServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            // A killed scheduler leaves its lock behind, so expire it before the next run instead of
+            // after Laravel's 24 hours. Overlapping runs are safe: each event is decided under a row lock.
             $schedule->command(ReprocessStuckPaymentXEvents::class)
                 ->everyFiveMinutes()
-                ->withoutOverlapping();
+                ->withoutOverlapping(expiresAt: 4);
         });
     }
 }

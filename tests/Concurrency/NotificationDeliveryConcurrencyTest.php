@@ -64,3 +64,21 @@ it('recognises the duplicate when a worker crashed after the provider accepted',
         ->and($this->ledgerBalanceOf($source))->toBe(5000)
         ->and($this->ledgerBalanceOf($destination))->toBe(5000);
 });
+
+it('stops retrying a notification that crashes its worker on every attempt', function () {
+    config(['notifications.max_attempts' => 2]);
+    ['credit' => $notification] = $this->pendingTransferNotifications();
+
+    foreach ([1, 2] as $attemptNumber) {
+        expect(fn () => attemptDeliveryInProcesses($notification->id, workers: 1, crashWhen: 'before-send'))
+            ->toThrow(Exception::class, 'exit code [1]');
+        expect($notification->refresh()->attempts)->toBe($attemptNumber);
+        // Each worker is a real process on the real clock, so expire its lease in the row instead of travelling.
+        $notification->forceFill(['next_attempt_at' => now()->subSecond()])->save();
+    }
+
+    expect(app(AttemptNotificationDelivery::class)->handle($notification->id))->toBe('failed')
+        ->and($notification->refresh()->status->value)->toBe('failed')
+        ->and($notification->attempts)->toBe(2)
+        ->and($this->providerDeliveryCount($notification->id))->toBe(0);
+});

@@ -47,3 +47,16 @@ it('is scheduled every minute without overlapping runs', function () {
         ->and($event->expression)->toBe('* * * * *')
         ->and($event->withoutOverlapping)->toBeTrue();
 });
+
+it('runs again within five minutes of the scheduler being killed mid-run', function () {
+    // The real cache store: the in-memory one keeps reporting a lock after it expires.
+    config(['cache.default' => 'database']);
+    $event = collect(app(Schedule::class)->events())
+        ->firstOrFail(fn ($event) => str_contains((string) $event->command, 'notifications:dispatch-due'));
+    // A killed scheduler never releases the lock it took before starting the command.
+    $event->mutex->create($event);
+
+    expect($event->filtersPass(app()))->toBeFalse();
+    $this->travel(5)->minutes();
+    expect($event->filtersPass(app()))->toBeTrue();
+});

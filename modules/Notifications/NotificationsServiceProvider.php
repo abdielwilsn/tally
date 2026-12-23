@@ -31,9 +31,11 @@ class NotificationsServiceProvider extends ServiceProvider
         }
 
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
+            // A killed scheduler leaves its lock behind, so expire it after 5 minutes instead of
+            // Laravel's 24 hours. Overlapping runs are safe: only one worker can claim a row.
             $schedule->command(DispatchDueNotifications::class)
                 ->everyMinute()
-                ->withoutOverlapping();
+                ->withoutOverlapping(expiresAt: 5);
         });
     }
 }

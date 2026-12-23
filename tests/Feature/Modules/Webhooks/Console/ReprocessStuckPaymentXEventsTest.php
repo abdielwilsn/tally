@@ -118,3 +118,17 @@ it('is scheduled every five minutes without overlapping runs', function () {
         ->and($event->expression)->toBe('*/5 * * * *')
         ->and($event->withoutOverlapping)->toBeTrue();
 });
+
+it('runs at the next scheduled time after the scheduler is killed mid-run', function () {
+    // The real cache store: the in-memory one keeps reporting a lock after it expires.
+    config(['cache.default' => 'database']);
+    $event = collect(app(Schedule::class)->events())
+        ->firstOrFail(fn ($event) => str_contains((string) $event->command, 'paymentx:reprocess-stuck'));
+    // A killed scheduler never releases the lock it took before starting the command.
+    $event->mutex->create($event);
+
+    expect($event->filtersPass(app()))->toBeFalse();
+    // Just under five minutes: the lock was taken moments after the previous run was due.
+    $this->travel(295)->seconds();
+    expect($event->filtersPass(app()))->toBeTrue();
+});

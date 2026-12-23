@@ -66,6 +66,25 @@ it('marks a notification failed once it exhausts its attempts, without touching 
         ->and($this->ledgerBalanceOf($destination))->toBe(5000);
 });
 
+it('marks a notification failed when the worker died on its last attempt', function () {
+    config(['notifications.max_attempts' => 3]);
+    ['credit' => $notification] = $this->pendingTransferNotifications();
+    // What a worker that died during attempt 3 leaves behind: attempt taken, lease pushed forward, no outcome.
+    $notification->forceFill(['attempts' => 3, 'last_error' => 'Provider timed out.', 'next_attempt_at' => now()->addSeconds(60)])->save();
+
+    expect(app(AttemptNotificationDelivery::class)->handle($notification->id))->toBe('skipped');
+    $this->travel(60)->seconds();
+    expect(app(AttemptNotificationDelivery::class)->handle($notification->id))->toBe('failed');
+
+    $notification->refresh();
+    expect($notification->status->value)->toBe('failed')
+        ->and($notification->attempts)->toBe(3)
+        ->and($notification->failed_at)->not->toBeNull()
+        ->and($notification->next_attempt_at)->toBeNull()
+        ->and($notification->last_error)->toBe('Attempt limit reached without a confirmed delivery. Last recorded error: Provider timed out.')
+        ->and($this->providerDeliveryCount($notification->id))->toBe(0);
+});
+
 it('repeats the last backoff value when attempts outnumber it', function () {
     $this->freezeTime();
     config(['notifications.max_attempts' => 5, 'notifications.backoff_seconds' => [60]]);
