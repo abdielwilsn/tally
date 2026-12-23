@@ -28,10 +28,6 @@ class VerifyPaymentXSignature
 
         $rawBody = $request->getContent();
 
-        if (strlen($rawBody) > (int) config('services.paymentx.webhook_max_bytes')) {
-            return $this->refusalResponse('The webhook body is too large.', 'payload_too_large', 413);
-        }
-
         $receivedSignature = $request->header(PaymentXSignature::HEADER);
 
         if (! is_string($receivedSignature) || ! PaymentXSignature::matches($rawBody, $receivedSignature, $webhookSecret)) {

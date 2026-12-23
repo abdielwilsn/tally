@@ -3,6 +3,7 @@
 use App\Providers\AppServiceProvider;
 use Modules\Customers\CustomersServiceProvider;
 use Modules\Deposits\DepositsServiceProvider;
+use Modules\Health\HealthServiceProvider;
 use Modules\Notifications\NotificationsServiceProvider;
 use Modules\Reconciliation\ReconciliationServiceProvider;
 use Modules\Transfers\TransfersServiceProvider;
@@ -18,4 +19,5 @@ return [
     DepositsServiceProvider::class,
     NotificationsServiceProvider::class,
     ReconciliationServiceProvider::class,
+    HealthServiceProvider::class,
 ];

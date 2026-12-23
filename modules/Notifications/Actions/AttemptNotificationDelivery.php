@@ -3,9 +3,11 @@
 namespace Modules\Notifications\Actions;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Modules\Ledger\Models\Transaction;
 use Modules\Notifications\Delivery\NotificationProvider;
 use Modules\Notifications\Enums\NotificationStatus;
 use Modules\Notifications\Models\Notification;
@@ -44,6 +46,8 @@ class AttemptNotificationDelivery
 
         $notification = Notification::query()->findOrFail($notificationId);
 
+        $this->restoreCorrelationId($notification);
+
         try {
             $this->notificationProvider->send($notification->id, $notification->toProviderPayload());
         } catch (Throwable $exception) {
@@ -56,9 +60,18 @@ class AttemptNotificationDelivery
             'next_attempt_at' => null,
         ]);
 
-        Log::info('Delivered a notification.', ['notification_id' => $notification->id, 'attempt' => $attemptNumber]);
+        Log::info('Delivered a notification.', ['notification_id' => $notification->id, 'transaction_id' => $notification->transaction_id, 'attempt' => $attemptNumber]);
 
         return 'delivered';
+    }
+
+    /**
+     * Log this attempt under the request that moved the money. Retries are queued
+     * by the sweeper, so they do not inherit that request's correlation ID.
+     */
+    private function restoreCorrelationId(Notification $notification): void
+    {
+        Context::add('correlation_id', Transaction::query()->whereKey($notification->transaction_id)->value('correlation_id'));
     }
 
     /**
@@ -90,7 +103,7 @@ class AttemptNotificationDelivery
     private function recordFailedAttempt(Notification $notification, int $attemptNumber, Throwable $exception): string
     {
         $errorSummary = Str::limit($exception::class.': '.$exception->getMessage(), 1000);
-        $logContext = ['notification_id' => $notification->id, 'attempt' => $attemptNumber, 'error' => $errorSummary];
+        $logContext = ['notification_id' => $notification->id, 'transaction_id' => $notification->transaction_id, 'attempt' => $attemptNumber, 'error' => $errorSummary];
 
         if ($attemptNumber >= config()->integer('notifications.max_attempts')) {
             $this->recordOutcomeIfAttemptIsCurrent($notification->id, $attemptNumber, [

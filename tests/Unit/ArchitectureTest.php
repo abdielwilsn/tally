@@ -12,6 +12,7 @@
 |   Customers  knows nothing about other modules
 |   Wallets    -> Customers, Ledger (opens each wallet's ledger account)
 |   Webhooks   receives and records events: knows no other module
+|   Health     says whether the application and database are up: knows no other module
 |   Transfers  -> Wallets, Ledger, Notifications
 |   Deposits   -> Wallets, Ledger, Notifications, Webhooks (handles deposit events)
 |   Reconciliation      -> reads every module's tables through SQL, read-only
@@ -102,7 +103,8 @@ arch('a module\'s HTTP layer is private to that module')
     ->and('Modules\Ledger\Http')->toOnlyBeUsedIn('Modules\Ledger')
     ->and('Modules\Transfers\Http')->toOnlyBeUsedIn('Modules\Transfers')
     ->and('Modules\Deposits\Http')->toOnlyBeUsedIn('Modules\Deposits')
-    ->and('Modules\Webhooks\Http')->toOnlyBeUsedIn('Modules\Webhooks');
+    ->and('Modules\Webhooks\Http')->toOnlyBeUsedIn('Modules\Webhooks')
+    ->and('Modules\Health\Http')->toOnlyBeUsedIn('Modules\Health');
 
 arch('controllers and commands leave queries and money to actions')
     ->expect([
@@ -110,6 +112,7 @@ arch('controllers and commands leave queries and money to actions')
         'Modules\Wallets\Http\Controllers',
         'Modules\Transfers\Http\Controllers',
         'Modules\Webhooks\Http\Controllers',
+        'Modules\Health\Http\Controllers',
         'Modules\Webhooks\Console',
         'Modules\Notifications\Console',
         'Modules\Reconciliation\Console',
@@ -144,4 +147,5 @@ arch('actions do not depend on the HTTP layer')
         'Modules\Transfers\Http',
         'Modules\Deposits\Http',
         'Modules\Webhooks\Http',
+        'Modules\Health\Http',
     ]);

@@ -49,7 +49,7 @@ it('returns 401 when the body was altered after signing', function () {
 });
 
 it('returns 413 for a body larger than the configured limit', function () {
-    config(['services.paymentx.webhook_max_bytes' => 100]);
+    config(['app.max_request_bytes' => 100]);
 
     $this->sendPaymentXWebhook(str_repeat('a', 101))->assertStatus(413)->assertJsonPath('code', 'payload_too_large');
 });

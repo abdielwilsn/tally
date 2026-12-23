@@ -12,6 +12,7 @@ Built with Laravel 13, PHP 8.5 and PostgreSQL. All amounts are whole numbers of 
 - [Reconciliation](#reconciliation)
 - [Performance](#performance)
 - [Security](#security)
+- [Observability](#observability)
 - [Production readiness](#production-readiness)
 - [Architecture decisions](#architecture-decisions)
 - [Known limitations](#known-limitations)
@@ -73,9 +74,9 @@ php artisan test
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DB_*` | local PostgreSQL | Database connection |
+| `DB_*` | local PostgreSQL | Database connection. `DB_CONNECT_TIMEOUT` is how many seconds to wait for it (5) |
+| `MAX_REQUEST_BYTES` | `65536` | Larger request bodies are refused |
 | `PAYMENTX_WEBHOOK_SECRET` | none | Shared HMAC secret. While it is empty, every webhook is refused |
-| `PAYMENTX_WEBHOOK_MAX_BYTES` | `65536` | Largest webhook body accepted |
 | `NOTIFICATIONS_MAX_ATTEMPTS` | `5` | Attempts before a notification is marked `failed` |
 | `NOTIFICATIONS_BACKOFF_SECONDS` | `60,300,900,3600` | Wait after each failed attempt |
 | `NOTIFICATIONS_LEASE_SECONDS` | `60` | How long a worker owns a notification. Must be longer than the provider's timeout |
@@ -93,10 +94,12 @@ Requests and responses are JSON. Amounts are whole kobo, and results are inside 
 | POST | `/transfers` | 201, or 200 for a retry | 409 reference reused with different details, 422 invalid request or insufficient funds |
 | GET | `/transfers/{id}` | 200 | 404 |
 | GET | `/wallets/{id}/transactions` | 200 | 404, 422 invalid filter |
-| POST | `/webhooks/paymentx` | 200 | 401 bad signature, 409 conflicting details, 413 body too large, 422 deposit can't be credited, 503 no secret configured |
-| GET | `/up` | 200 | |
+| POST | `/webhooks/paymentx` | 200 | 401 bad signature, 409 conflicting details, 422 deposit can't be credited, 503 no secret configured |
+| GET | `/health` | 200 | 503 database unavailable |
 
-Business refusals return a `message` and a stable `code`, such as `insufficient_funds`. Validation errors list the fields that failed.
+Every error has a `message` and a stable `code`. Business refusals use their own, such as `insufficient_funds`. Validation errors use `validation_failed` and list the fields in `errors`. Any endpoint can also return 413 for a body over 64 KB, or 500 with `server_error` and a `correlationId` to quote when reporting it.
+
+Every response has an `X-Correlation-ID` header. Send your own to have it used instead.
 
 ### Request fields
 
@@ -168,6 +171,7 @@ The application is a modular monolith. Each folder in [`modules`](modules) owns 
 | Deposits | Handles deposit events: validates them and credits the wallet once | Wallets, Ledger, Notifications, Webhooks |
 | Notifications | Outbox, delivery and the simulated provider | reads transactions only |
 | Reconciliation | Read-only consistency checks | reads all tables through SQL |
+| Health | Says whether the application and database are up | nothing |
 
 [`tests/Unit/ArchitectureTest.php`](tests/Unit/ArchitectureTest.php) enforces these boundaries. For example, the build fails if anything other than Transfers, Deposits or the ledger itself uses `LedgerPoster`.
 
@@ -368,10 +372,13 @@ php artisan db:seed --class=ReconciliationDiscrepancySeeder
 
 - **Webhooks:** the HMAC-SHA256 signature is checked against the raw body in constant time, before anything else reads the request.
 - **Amounts:** only positive JSON integers are accepted. `"5000"`, `50.5` and `5000.0` are refused.
+- **Request limits:** bodies over 64 KB are refused before anything parses them, and history pages hold at most 100 entries.
 - **SQL injection:** values from requests are always passed as bound parameters.
 - **Secrets:** they come from environment variables, and `.env` is not committed.
-- **Logs:** rejected webhooks are logged without the body or signature.
-- **Errors:** set `APP_DEBUG=false` outside local development. With it on, error responses include SQL and stack traces.
+- **Logs:** they contain IDs and references, never names, emails, request bodies or signatures. Failed queries are logged with `?` in place of their values.
+- **Errors:** an unexpected failure returns a generic 500, and its cause goes only to the logs. Set `APP_DEBUG=false` outside local development, because with it on, error responses include SQL and stack traces.
+
+**Rate limiting belongs in the API gateway.** This service only sees the gateway's IP address, so a limit here would treat all customers as one caller.
 
 **Authorisation is not implemented.** The assessment places customer endpoints behind a trusted authentication layer. In production, that layer would supply the customer's identity, and each request would be checked before its action runs:
 
@@ -380,6 +387,33 @@ php artisan db:seed --class=ReconciliationDiscrepancySeeder
 - **Reading a transfer:** the customer must own one of its two wallets.
 
 A failed check should return 404, so that callers can't discover which wallets exist.
+
+## Observability
+
+**One ID per request.** The `X-Correlation-ID` in the response is also on every log line for that request, on the ledger transaction or webhook event it created, and on its notifications, including later retries.
+
+**Structured logs.** Each line of `storage/logs/laravel.log` is one JSON object. Set `LOG_STACK=stderr` to send them to a container platform instead. A completed transfer looks like this, without its timestamp fields:
+
+```json
+{"message":"Completed a transfer.","context":{"transaction_id":"01a2…","reference":"TRF-2026-00001","source_wallet_id":"01a2…","destination_wallet_id":"01a2…"},"level_name":"INFO","extra":{"correlation_id":"01a2…"}}
+```
+
+To follow one request:
+
+```bash
+grep 'the-correlation-id' storage/logs/laravel.log
+```
+
+| Logged | Level |
+|---|---|
+| Completed and repeated transfers, handled webhook events, delivered notifications, business refusals | info |
+| Rejected deposits, bad signatures, notification attempts that will be retried | warning |
+| Unexpected exceptions, failed background jobs, notifications that ran out of attempts, reconciliation discrepancies | error |
+| Missing webhook secret | critical |
+
+**Health.** `GET /health` runs a query and returns 503 if the database doesn't answer. `GET /up` only shows that the application is running. Use `/health` to decide where to send traffic, and `/up` to decide whether to restart a process: restarting it won't fix a database outage.
+
+The [metrics and alerts](#production-readiness) to add before launch are under production readiness.
 
 ## Production readiness
 
@@ -408,6 +442,8 @@ These are plans. None of them has been load-tested.
 
 | Watch | Alert when |
 |---|---|
+| `/health` | Failing for over a minute |
+| Log lines at `error` or above | Any |
 | Reconciliation result | Any discrepancy, or the daily run did not happen |
 | Webhook events in `received` | Any is older than 10 minutes |
 | Webhook rejections and bad signatures | Sudden rise |
@@ -454,10 +490,9 @@ These are plans. None of them has been load-tested.
 
 **Not finished, in the order I would fix them**
 
-1. **The health check doesn't test the database.** `/up` returns 200 even when PostgreSQL is down.
-2. **Correlation IDs are never set.** The columns exist and the code reads the value, but no middleware creates one, so they are always empty.
-3. **Logs are not structured.** They use Laravel's text format instead of JSON.
-4. **Some webhook conflicts are only in the logs.** A rejected event doesn't store which deposit it conflicted with. An event ID reused with different data is refused, but that attempt is not saved.
+1. **There is no Docker Compose file.** Setup needs PHP and PostgreSQL installed.
+2. **Some webhook conflicts are only in the logs.** A rejected event doesn't store which deposit it conflicted with. An event ID reused with different data is refused, but that attempt is not saved.
+3. **Deposits finished by `paymentx:reprocess-stuck` have no correlation ID of their own.** The webhook event that links to them has it.
 
 **Known weaknesses**
 
@@ -465,7 +500,6 @@ These are plans. None of them has been load-tested.
 - There is no reversal or refund. Correcting a mistake needs a new transaction type.
 - `webhook_events` can only link to a deposit, and some of its reasons are about deposits. Another event type that moves money needs a more general link and an updated reconciliation check.
 - A rejected event is final. If its wallet is created later, PaymentX must send a new event ID.
-- There is no rate limiting, and only webhooks have their own size limit.
 - Timestamps are stored to the second. Ordering uses entry IDs, so it is not affected.
 
 **Assumptions**

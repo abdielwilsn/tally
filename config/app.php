@@ -43,6 +43,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Largest Request Body
+    |--------------------------------------------------------------------------
+    |
+    | Requests with a larger body are refused with a 413 before anything else
+    | reads them. Every request this API accepts is a small JSON object.
+    |
+    */
+
+    'max_request_bytes' => (int) env('MAX_REQUEST_BYTES', 65536),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

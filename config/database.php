@@ -100,6 +100,11 @@ return [
             // Laravel writes timestamps without an offset; pin the session to UTC so
             // timestamptz values are interpreted correctly whatever the server's zone.
             'timezone' => 'UTC',
+            // Failed queries are logged with "?" instead of their values, which can be
+            // customer names and emails.
+            'mask_bindings_in_exception_messages' => env('DB_MASK_BINDINGS', true),
+            // PHP waits 30 seconds for an unreachable server by default.
+            'options' => [PDO::ATTR_TIMEOUT => (int) env('DB_CONNECT_TIMEOUT', 5)],
         ],
 
         'sqlsrv' => [

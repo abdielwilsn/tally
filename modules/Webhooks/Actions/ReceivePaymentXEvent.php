@@ -44,7 +44,17 @@ class ReceivePaymentXEvent
     {
         $this->recordEvent($payload);
 
-        return $this->processRecordedEvent($payload['eventId']);
+        $webhookEvent = $this->processRecordedEvent($payload['eventId']);
+
+        Log::info('Handled a PaymentX event.', [
+            'event_id' => $webhookEvent->event_id,
+            'status' => $webhookEvent->status->value,
+            'reason' => $webhookEvent->outcome_reason?->value,
+            'deposit_transaction_id' => $webhookEvent->deposit_transaction_id,
+            'delivery_count' => $webhookEvent->delivery_count,
+        ]);
+
+        return $webhookEvent;
     }
 
     /**

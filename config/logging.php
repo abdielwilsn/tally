@@ -1,5 +1,6 @@
 <?php
 
+use Monolog\Formatter\JsonFormatter;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -50,6 +51,8 @@ return [
     |
     */
 
+    // The channels this application uses write one JSON object per line. Laravel adds
+    // the correlation ID to each one under "extra".
     'channels' => [
 
         'stack' => [
@@ -62,6 +65,8 @@ return [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
+            'formatter' => JsonFormatter::class,
+            'formatter_with' => ['includeStacktraces' => true],
             'replace_placeholders' => true,
         ],
 
@@ -69,6 +74,8 @@ return [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
+            'formatter' => JsonFormatter::class,
+            'formatter_with' => ['includeStacktraces' => true],
             'max_files' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
         ],
@@ -109,7 +116,8 @@ return [
             'handler_with' => [
                 'stream' => 'php://stderr',
             ],
-            'formatter' => env('LOG_STDERR_FORMATTER'),
+            'formatter' => JsonFormatter::class,
+            'formatter_with' => ['includeStacktraces' => true],
             'processors' => [PsrLogMessageProcessor::class],
         ],
 

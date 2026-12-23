@@ -5,6 +5,7 @@ namespace Modules\Transfers\Actions;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Modules\Ledger\Enums\TransactionType;
 use Modules\Ledger\Exceptions\InsufficientFunds;
@@ -47,7 +48,7 @@ class InitiateTransfer
         $requestHash = $this->hashRequestDetails($destinationWalletId, $amount);
 
         try {
-            return DB::transaction(
+            $transferOutcome = DB::transaction(
                 fn (): TransferOutcome => $this->executeTransferOnce($sourceWalletId, $destinationWalletId, $amount, $reference, $requestHash),
                 self::MAX_TRANSACTION_ATTEMPTS,
             );
@@ -57,8 +58,17 @@ class InitiateTransfer
             // if that ever changes. The losing transaction has already rolled back.
             // If no earlier transfer exists, the violation came from some other index:
             // a real bug, so let it surface instead of disguising it as a 409.
-            return $this->findEarlierTransferOutcome($sourceWalletId, $reference, $requestHash) ?? throw $uniqueConstraintViolation;
+            $transferOutcome = $this->findEarlierTransferOutcome($sourceWalletId, $reference, $requestHash) ?? throw $uniqueConstraintViolation;
         }
+
+        Log::info($transferOutcome->wasReplayed ? 'Returned an earlier transfer for a repeated request.' : 'Completed a transfer.', [
+            'transaction_id' => $transferOutcome->transfer->transaction_id,
+            'reference' => $reference,
+            'source_wallet_id' => $sourceWalletId,
+            'destination_wallet_id' => $destinationWalletId,
+        ]);
+
+        return $transferOutcome;
     }
 
     private function executeTransferOnce(string $sourceWalletId, string $destinationWalletId, int $amount, string $reference, string $requestHash): TransferOutcome

@@ -31,8 +31,6 @@ return [
     'paymentx' => [
         // Shared secret PaymentX uses to sign webhook bodies (HMAC-SHA256). Never commit it.
         'webhook_secret' => env('PAYMENTX_WEBHOOK_SECRET'),
-        // Larger bodies are refused before any signature work is done.
-        'webhook_max_bytes' => (int) env('PAYMENTX_WEBHOOK_MAX_BYTES', 65536),
     ],
 
     'slack' => [
