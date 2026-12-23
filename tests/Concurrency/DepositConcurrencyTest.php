@@ -24,12 +24,12 @@ function deliverSimultaneously(array $events): array
 /**
  * @return array{eventId: string, eventType: string, data: array<string, mixed>}
  */
-function depositEvent(Wallet $wallet, string $eventId): array
+function depositEvent(Wallet $wallet, string $eventId, int $amount = 25000): array
 {
     return [
         'eventId' => $eventId,
         'eventType' => 'deposit.success',
-        'data' => ['reference' => 'DEP-2026-001', 'walletId' => $wallet->id, 'amount' => 25000, 'currency' => 'NGN', 'status' => 'successful'],
+        'data' => ['reference' => 'DEP-2026-001', 'walletId' => $wallet->id, 'amount' => $amount, 'currency' => 'NGN', 'status' => 'successful'],
     ];
 }
 
@@ -58,4 +58,25 @@ it('credits once when different event IDs for the same deposit arrive concurrent
     expect(DB::table('ledger_accounts')->where('wallet_id', $wallet->id)->value('balance'))->toBe(25000)
         ->and(Deposit::query()->count())->toBe(1)
         ->and(WebhookEvent::query()->count())->toBe(5);
+});
+
+it('credits one deposit and rejects the rest when conflicting details for a reference arrive concurrently', function () {
+    $firstWallet = Wallet::factory()->create();
+    $secondWallet = Wallet::factory()->create();
+
+    $results = deliverSimultaneously([
+        depositEvent($firstWallet, 'evt-1', 1000),
+        depositEvent($secondWallet, 'evt-2', 1000),
+        depositEvent($firstWallet, 'evt-3', 2000),
+        depositEvent($secondWallet, 'evt-4', 2000),
+        depositEvent($firstWallet, 'evt-5', 3000),
+        depositEvent($secondWallet, 'evt-6', 3000),
+    ]);
+
+    expect(collect($results)->countBy('status')->sortKeys()->all())->toBe(['processed' => 1, 'rejected' => 5], json_encode($results));
+    $creditedDeposit = Deposit::query()->sole();
+    expect(collect($results)->pluck('depositTransactionId')->unique()->all())->toBe([$creditedDeposit->transaction_id]);
+    expect(DB::table('ledger_accounts')->where('wallet_id', $creditedDeposit->wallet_id)->value('balance'))->toBe($creditedDeposit->amount)
+        ->and(DB::table('ledger_accounts')->where('kind', 'customer_wallet')->sum('balance'))->toEqual($creditedDeposit->amount)
+        ->and(WebhookEvent::query()->where('outcome_reason', 'conflicting_deposit_details')->count())->toBe(5);
 });

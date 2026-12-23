@@ -74,14 +74,37 @@ it('creates exactly one transfer for concurrent identical requests', function ()
     $source = Wallet::factory()->withBalance(10000)->create();
     $destination = Wallet::factory()->create();
 
-    $results = runSimultaneously(array_fill(0, 5, [$source, $destination, 5000, 'TRF-SAME']));
+    // After one transfer the wallet cannot afford another, so a repeat must be recognised before funds are checked.
+    $results = runSimultaneously(array_fill(0, 5, [$source, $destination, 7000, 'TRF-SAME']));
 
     $outcomes = collect($results)->countBy('outcome')->sortKeys()->all();
     expect($outcomes)->toBe(['created' => 1, 'replayed' => 4], json_encode($results));
     expect(collect($results)->pluck('transferId')->unique()->count())->toBe(1);
-    expect(committedBalance($source))->toBe(5000)
-        ->and(committedBalance($destination))->toBe(5000)
+    expect(committedBalance($source))->toBe(3000)
+        ->and(committedBalance($destination))->toBe(7000)
         ->and(Transfer::query()->count())->toBe(1);
+});
+
+it('creates one transfer and refuses the rest when conflicting details for a reference arrive concurrently', function () {
+    $source = Wallet::factory()->withBalance(10000)->create();
+    $firstDestination = Wallet::factory()->create();
+    $secondDestination = Wallet::factory()->create();
+
+    $results = runSimultaneously([
+        [$source, $firstDestination, 6000, 'TRF-SAME'],
+        [$source, $secondDestination, 6000, 'TRF-SAME'],
+        [$source, $firstDestination, 7000, 'TRF-SAME'],
+        [$source, $secondDestination, 7000, 'TRF-SAME'],
+        [$source, $firstDestination, 8000, 'TRF-SAME'],
+        [$source, $secondDestination, 8000, 'TRF-SAME'],
+    ]);
+
+    expect(collect($results)->countBy('outcome')->sortKeys()->all())->toBe(['conflict' => 5, 'created' => 1], json_encode($results));
+    $createdTransfer = Transfer::query()->with('transaction')->sole();
+    expect(collect($results)->firstWhere('outcome', 'created')['transferId'])->toBe($createdTransfer->transaction_id);
+    expect(committedBalance($source))->toBe(10000 - $createdTransfer->transaction->amount)
+        ->and(committedBalance($firstDestination) + committedBalance($secondDestination))->toBe($createdTransfer->transaction->amount);
+    expectRunningBalancesToBeConsistent();
 });
 
 it('keeps balances consistent for simultaneous transfers in opposite directions', function () {
