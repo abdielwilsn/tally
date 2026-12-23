@@ -1,0 +1,19 @@
+-- typical wallet, first page
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a44b-45d9-7c4e-a05b-5874560d92f0' order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=0.85..260.80 rows=21 width=66) (actual time=0.003..0.016 rows=21.00 loops=1)
+  Buffers: shared hit=108
+  ->  Nested Loop  (cost=0.85..1969.06 rows=159 width=66) (actual time=0.002..0.015 rows=21.00 loops=1)
+        Buffers: shared hit=108
+        ->  Index Scan Backward using ledger_entries_account_history_index on ledger_entries  (cost=0.43..642.71 rows=159 width=54) (actual time=0.002..0.004 rows=21.00 loops=1)
+              Index Cond: (ledger_account_id = '01a2a44b-45d9-7c4e-a05b-5874560d92f0'::uuid)
+              Index Searches: 1
+              Buffers: shared hit=24
+        ->  Index Scan using transactions_pkey on transactions  (cost=0.42..8.34 rows=1 width=28) (actual time=0.000..0.000 rows=1.00 loops=21)
+              Index Cond: (id = ledger_entries.transaction_id)
+              Index Searches: 21
+              Buffers: shared hit=84
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.027 ms
+Execution Time: 0.018 ms

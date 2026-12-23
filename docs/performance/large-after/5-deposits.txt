@@ -1,0 +1,22 @@
+-- busy wallet, transactionType=deposit
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a44b-45d1-7bd3-9362-1f8ee4985765' and "transactions"."type" = 'deposit' order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=0.85..111.99 rows=21 width=66) (actual time=2.374..238.064 rows=19.00 loops=1)
+  Buffers: shared hit=709972 read=44009
+  ->  Nested Loop  (cost=0.85..241144.24 rows=45564 width=66) (actual time=2.374..238.060 rows=19.00 loops=1)
+        Buffers: shared hit=709972 read=44009
+        ->  Index Scan Backward using ledger_entries_pkey on ledger_entries  (cost=0.43..81635.43 rows=232667 width=54) (actual time=0.009..120.069 rows=237928.00 loops=1)
+              Filter: (ledger_account_id = '01a2a44b-45d1-7bd3-9362-1f8ee4985765'::uuid)
+              Rows Removed by Filter: 1762072
+              Index Searches: 1
+              Buffers: shared read=30159
+        ->  Index Scan using transactions_pkey on transactions  (cost=0.42..0.69 rows=1 width=28) (actual time=0.000..0.000 rows=0.00 loops=237928)
+              Index Cond: (id = ledger_entries.transaction_id)
+              Filter: ((type)::text = 'deposit'::text)
+              Rows Removed by Filter: 1
+              Index Searches: 237928
+              Buffers: shared hit=709972 read=13850
+Planning:
+  Buffers: shared hit=7 read=9
+Planning Time: 0.105 ms
+Execution Time: 238.075 ms

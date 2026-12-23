@@ -1,0 +1,33 @@
+-- typical wallet, its last page (oldest entries)
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a449-44e5-7de5-934b-e1a83dacadb0' and "ledger_entries"."id" < 16009 order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=455.29..455.32 rows=12 width=66) (actual time=0.159..0.159 rows=10.00 loops=1)
+  Buffers: shared hit=97
+  ->  Sort  (cost=455.29..455.32 rows=12 width=66) (actual time=0.159..0.159 rows=10.00 loops=1)
+        Sort Key: ledger_entries.id DESC
+        Sort Method: quicksort  Memory: 26kB
+        Buffers: shared hit=97
+        ->  Nested Loop  (cost=308.60..455.08 rows=12 width=66) (actual time=0.151..0.158 rows=10.00 loops=1)
+              Buffers: shared hit=97
+              ->  Bitmap Heap Scan on ledger_entries  (cost=308.19..353.86 rows=12 width=54) (actual time=0.150..0.151 rows=10.00 loops=1)
+                    Recheck Cond: ((ledger_account_id = '01a2a449-44e5-7de5-934b-e1a83dacadb0'::uuid) AND (id < 16009))
+                    Heap Blocks: exact=9
+                    Buffers: shared hit=58
+                    ->  BitmapAnd  (cost=308.19..308.19 rows=12 width=0) (actual time=0.148..0.148 rows=0.00 loops=1)
+                          Buffers: shared hit=49
+                          ->  Bitmap Index Scan on ledger_entries_ledger_account_id_index  (cost=0.00..5.58 rows=154 width=0) (actual time=0.003..0.003 rows=155.00 loops=1)
+                                Index Cond: (ledger_account_id = '01a2a449-44e5-7de5-934b-e1a83dacadb0'::uuid)
+                                Index Searches: 1
+                                Buffers: shared hit=3
+                          ->  Bitmap Index Scan on ledger_entries_pkey  (cost=0.00..302.36 rows=16258 width=0) (actual time=0.142..0.142 rows=16008.00 loops=1)
+                                Index Cond: (id < 16009)
+                                Index Searches: 1
+                                Buffers: shared hit=46
+              ->  Index Scan using transactions_pkey on transactions  (cost=0.42..8.44 rows=1 width=28) (actual time=0.000..0.000 rows=1.00 loops=10)
+                    Index Cond: (id = ledger_entries.transaction_id)
+                    Index Searches: 10
+                    Buffers: shared hit=39
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.036 ms
+Execution Time: 0.163 ms

@@ -1,0 +1,21 @@
+-- busy wallet, page from the middle (cursor)
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a449-44e4-7e3b-b2a4-297029405ded' and "ledger_entries"."id" < 100324 order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=0.84..27.75 rows=21 width=66) (actual time=0.003..0.023 rows=21.00 loops=1)
+  Buffers: shared hit=73
+  ->  Nested Loop  (cost=0.84..15075.81 rows=11762 width=66) (actual time=0.003..0.023 rows=21.00 loops=1)
+        Buffers: shared hit=73
+        ->  Index Scan Backward using ledger_entries_pkey on ledger_entries  (cost=0.42..4351.34 rows=11762 width=54) (actual time=0.002..0.012 rows=21.00 loops=1)
+              Index Cond: (id < 100324)
+              Filter: (ledger_account_id = '01a2a449-44e4-7e3b-b2a4-297029405ded'::uuid)
+              Rows Removed by Filter: 213
+              Index Searches: 1
+              Buffers: shared hit=8
+        ->  Index Scan using transactions_pkey on transactions  (cost=0.42..0.91 rows=1 width=28) (actual time=0.000..0.000 rows=1.00 loops=21)
+              Index Cond: (id = ledger_entries.transaction_id)
+              Index Searches: 21
+              Buffers: shared hit=65
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.037 ms
+Execution Time: 0.026 ms

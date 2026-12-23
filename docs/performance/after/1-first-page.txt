@@ -1,0 +1,26 @@
+-- busy wallet, first page
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a449-44e4-7e3b-b2a4-297029405ded' order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=0.85..21.68 rows=21 width=66) (actual time=0.006..0.024 rows=21.00 loops=1)
+  Buffers: shared hit=73
+  ->  Nested Loop  (cost=0.85..23924.13 rows=24120 width=66) (actual time=0.005..0.023 rows=21.00 loops=1)
+        Buffers: shared hit=73
+        ->  Index Scan Backward using ledger_entries_pkey on ledger_entries  (cost=0.42..8173.42 rows=24120 width=54) (actual time=0.001..0.009 rows=21.00 loops=1)
+              Filter: (ledger_account_id = '01a2a449-44e4-7e3b-b2a4-297029405ded'::uuid)
+              Rows Removed by Filter: 157
+              Index Searches: 1
+              Buffers: shared hit=8
+        ->  Memoize  (cost=0.43..0.68 rows=1 width=28) (actual time=0.001..0.001 rows=1.00 loops=21)
+              Cache Key: ledger_entries.transaction_id
+              Cache Mode: logical
+              Estimates: capacity=22693 distinct keys=22693 lookups=24120 hit percent=5.92%
+              Hits: 0  Misses: 21  Evictions: 0  Overflows: 0  Memory Usage: 3kB
+              Buffers: shared hit=65
+              ->  Index Scan using transactions_pkey on transactions  (cost=0.42..0.67 rows=1 width=28) (actual time=0.000..0.000 rows=1.00 loops=21)
+                    Index Cond: (id = ledger_entries.transaction_id)
+                    Index Searches: 21
+                    Buffers: shared hit=65
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.035 ms
+Execution Time: 0.027 ms

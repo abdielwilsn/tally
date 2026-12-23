@@ -1,0 +1,29 @@
+-- typical wallet, its last page (oldest entries)
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a44b-45d9-7c4e-a05b-5874560d92f0' and "ledger_entries"."id" < 208119 order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=741.13..741.17 rows=16 width=66) (actual time=0.028..0.029 rows=10.00 loops=1)
+  Buffers: shared hit=198
+  ->  Sort  (cost=741.13..741.17 rows=16 width=66) (actual time=0.028..0.028 rows=10.00 loops=1)
+        Sort Key: ledger_entries.id DESC
+        Sort Method: quicksort  Memory: 26kB
+        Buffers: shared hit=198
+        ->  Nested Loop  (cost=6.05..740.81 rows=16 width=66) (actual time=0.006..0.027 rows=10.00 loops=1)
+              Buffers: shared hit=198
+              ->  Bitmap Heap Scan on ledger_entries  (cost=5.62..605.73 rows=16 width=54) (actual time=0.005..0.021 rows=10.00 loops=1)
+                    Recheck Cond: (ledger_account_id = '01a2a44b-45d9-7c4e-a05b-5874560d92f0'::uuid)
+                    Filter: (id < 208119)
+                    Rows Removed by Filter: 145
+                    Heap Blocks: exact=155
+                    Buffers: shared hit=158
+                    ->  Bitmap Index Scan on ledger_entries_ledger_account_id_index  (cost=0.00..5.62 rows=159 width=0) (actual time=0.002..0.002 rows=155.00 loops=1)
+                          Index Cond: (ledger_account_id = '01a2a44b-45d9-7c4e-a05b-5874560d92f0'::uuid)
+                          Index Searches: 1
+                          Buffers: shared hit=3
+              ->  Index Scan using transactions_pkey on transactions  (cost=0.42..8.44 rows=1 width=28) (actual time=0.000..0.000 rows=1.00 loops=10)
+                    Index Cond: (id = ledger_entries.transaction_id)
+                    Index Searches: 10
+                    Buffers: shared hit=40
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.028 ms
+Execution Time: 0.031 ms

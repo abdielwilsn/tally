@@ -1,0 +1,27 @@
+-- typical wallet, its last page (oldest entries)
+select "ledger_entries"."id", "ledger_entries"."transaction_id", "transactions"."type" as "transaction_type", "ledger_entries"."direction", "ledger_entries"."amount", "ledger_entries"."balance_after", "transactions"."currency", "ledger_entries"."created_at" from "ledger_entries" inner join "transactions" on "transactions"."id" = "ledger_entries"."transaction_id" where "ledger_entries"."ledger_account_id" = '01a2a449-44e5-7de5-934b-e1a83dacadb0' and "ledger_entries"."id" < 16009 order by "ledger_entries"."id" desc limit 21;
+
+Limit  (cost=163.81..163.85 rows=13 width=66) (actual time=0.010..0.010 rows=10.00 loops=1)
+  Buffers: shared hit=51
+  ->  Sort  (cost=163.81..163.85 rows=13 width=66) (actual time=0.010..0.010 rows=10.00 loops=1)
+        Sort Key: ledger_entries.id DESC
+        Sort Method: quicksort  Memory: 26kB
+        Buffers: shared hit=51
+        ->  Nested Loop  (cost=4.97..163.57 rows=13 width=66) (actual time=0.003..0.009 rows=10.00 loops=1)
+              Buffers: shared hit=51
+              ->  Bitmap Heap Scan on ledger_entries  (cost=4.55..53.92 rows=13 width=54) (actual time=0.002..0.003 rows=10.00 loops=1)
+                    Recheck Cond: ((ledger_account_id = '01a2a449-44e5-7de5-934b-e1a83dacadb0'::uuid) AND (id < 16009))
+                    Heap Blocks: exact=9
+                    Buffers: shared hit=12
+                    ->  Bitmap Index Scan on ledger_entries_account_history_index  (cost=0.00..4.55 rows=13 width=0) (actual time=0.001..0.001 rows=10.00 loops=1)
+                          Index Cond: ((ledger_account_id = '01a2a449-44e5-7de5-934b-e1a83dacadb0'::uuid) AND (id < 16009))
+                          Index Searches: 1
+                          Buffers: shared hit=3
+              ->  Index Scan using transactions_pkey on transactions  (cost=0.42..8.44 rows=1 width=28) (actual time=0.000..0.000 rows=1.00 loops=10)
+                    Index Cond: (id = ledger_entries.transaction_id)
+                    Index Searches: 10
+                    Buffers: shared hit=39
+Planning:
+  Buffers: shared hit=16
+Planning Time: 0.031 ms
+Execution Time: 0.013 ms
