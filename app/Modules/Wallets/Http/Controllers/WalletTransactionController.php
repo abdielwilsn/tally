@@ -7,10 +7,8 @@ use App\Modules\Wallets\Http\Requests\ListWalletTransactionsRequest;
 use App\Modules\Wallets\Http\Resources\TransactionHistoryEntryResource;
 use App\Modules\Wallets\Models\Wallet;
 use App\Modules\Wallets\Queries\WalletTransactionHistory;
-use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 
-#[Group('Wallet')]
 class WalletTransactionController extends Controller
 {
     /**

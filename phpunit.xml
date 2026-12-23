@@ -21,7 +21,7 @@
         </include>
     </source>
     <php>
-        <!-- The suite boots the app per test and generates the OpenAPI document; it outgrew PHP's 128M default. -->
+        <!-- The suite boots the app for every test and can outgrow PHP's 128M default. -->
         <ini name="memory_limit" value="512M"/>
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>

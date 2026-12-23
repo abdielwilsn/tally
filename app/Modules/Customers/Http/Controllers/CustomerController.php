@@ -19,7 +19,6 @@ class CustomerController extends Controller
      */
     public function store(StoreCustomerRequest $request, CreateCustomer $createCustomer): CustomerResource
     {
-        /** @status 201 */
         return new CustomerResource($createCustomer->handle(
             $request->string('name')->value(),
             $request->string('email')->value(),

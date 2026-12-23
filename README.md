@@ -82,7 +82,7 @@ php artisan test
 
 ## Using the API
 
-Interactive documentation is at `/docs/api` while the app runs locally. The OpenAPI file is [`docs/openapi.json`](docs/openapi.json).
+Requests and responses are JSON. Amounts are whole kobo, and results are inside `data`. Customer, wallet and transfer IDs are UUIDs; a history entry's `id` is its ledger entry number.
 
 | Method | Endpoint | Success | Main refusals |
 |---|---|---|---|
@@ -93,10 +93,31 @@ Interactive documentation is at `/docs/api` while the app runs locally. The Open
 | POST | `/transfers` | 201, or 200 for a retry | 409 reference reused with different details, 422 invalid request or insufficient funds |
 | GET | `/transfers/{id}` | 200 | 404 |
 | GET | `/wallets/{id}/transactions` | 200 | 404, 422 invalid filter |
-| POST | `/webhooks/paymentx` | 200 | 401 bad signature, 409 conflicting details, 422 deposit can't be credited |
+| POST | `/webhooks/paymentx` | 200 | 401 bad signature, 409 conflicting details, 413 body too large, 422 deposit can't be credited, 503 no secret configured |
 | GET | `/up` | 200 | |
 
 Business refusals return a `message` and a stable `code`, such as `insufficient_funds`. Validation errors list the fields that failed.
+
+### Request fields
+
+| Endpoint | Fields |
+|---|---|
+| POST `/customers` | `name` (up to 200 characters), `email` |
+| POST `/wallets` | `customerId` |
+| POST `/transfers` | `sourceWalletId`, `destinationWalletId`, `amount` (a whole number, at least 1), `reference` (up to 100 letters, digits, `.`, `_`, `:` or `-`; unique per source wallet) |
+| GET `/wallets/{id}/transactions` | All optional: `type` (`debit` or `credit`), `transactionType` (`transfer`, `deposit` or `opening_balance`), `from` and `to` (a date, or a date and time with an offset), `minAmount`, `maxAmount`, `limit` (1 to 100, default 20), `cursor` |
+| POST `/webhooks/paymentx` | `eventId`, `eventType`, and `data` with `reference`, `walletId`, `amount`, `currency` (`NGN`) and `status` (`successful`). The `X-PaymentX-Signature` header is required |
+
+### Response fields
+
+| Result | Fields |
+|---|---|
+| Customer | `id`, `name`, `email`, `createdAt` |
+| Wallet | `id`, `customerId`, `currency`, `balance`, `createdAt` |
+| Balance | `walletId`, `balance`, `currency` |
+| Transfer | `id`, `status`, `sourceWalletId`, `destinationWalletId`, `amount`, `currency`, `reference`, `createdAt`. The `Idempotent-Replayed` header says whether this was a retry |
+| Transaction history | A list of `id`, `transactionId`, `transactionType`, `type`, `amount`, `balanceAfter`, `currency`, `createdAt`. `meta.nextCursor` fetches the next page and is null on the last one |
+| Webhook | `eventId`, `status` (`processed`, `duplicate`, `ignored` or `rejected`), `reason`, `depositTransactionId`, `deliveryCount` |
 
 ### Examples
 
@@ -115,7 +136,7 @@ curl -i -X POST http://localhost:8000/transfers \
   -d "{\"sourceWalletId\":\"$WALLET_A\",\"destinationWalletId\":\"$WALLET_B\",\"amount\":5000,\"reference\":\"TRF-2026-00001\"}"
 ```
 
-**List money out of a wallet.** `type` is the direction (`debit` or `credit`). Other filters are `transactionType`, `from`, `to`, `minAmount`, `maxAmount`, `limit` (up to 100) and `cursor`.
+**List money out of a wallet.** `type` is the direction. The other filters are listed above.
 
 ```bash
 curl "http://localhost:8000/wallets/$WALLET_A/transactions?type=debit&limit=20&minAmount=1000"

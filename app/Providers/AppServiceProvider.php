@@ -3,13 +3,10 @@
 namespace App\Providers;
 
 use Carbon\CarbonImmutable;
-use Dedoc\Scramble\Scramble;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
@@ -28,18 +25,6 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
-        $this->configureApiDocumentation();
-    }
-
-    /**
-     * Document every route served by a module controller, so new modules
-     * appear in the OpenAPI spec without maintaining a list of URL prefixes.
-     */
-    protected function configureApiDocumentation(): void
-    {
-        Scramble::configure()->routes(
-            fn (Route $route): bool => Str::startsWith($route->getActionName(), 'App\\Modules\\'),
-        );
     }
 
     /**

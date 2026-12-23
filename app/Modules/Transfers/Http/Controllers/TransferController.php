@@ -40,13 +40,12 @@ class TransferController extends Controller
         );
 
         if ($transferOutcome->wasReplayed) {
-            /** @status 200 The original transfer, returned for an identical retry. No money moved. */
+            // An identical retry: the original transfer is returned and no money moves.
             return (new TransferResource($transferOutcome->transfer))
                 ->response()
                 ->header('Idempotent-Replayed', 'true');
         }
 
-        /** @status 201 The transfer was completed. */
         return (new TransferResource($transferOutcome->transfer))
             ->response()
             ->setStatusCode(201)

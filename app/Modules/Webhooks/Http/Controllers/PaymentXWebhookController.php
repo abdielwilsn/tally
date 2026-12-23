@@ -9,12 +9,8 @@ use App\Modules\Webhooks\Enums\WebhookOutcomeReason;
 use App\Modules\Webhooks\Exceptions\WebhookEventIdReused;
 use App\Modules\Webhooks\Http\Requests\PaymentXWebhookRequest;
 use App\Modules\Webhooks\Http\Resources\WebhookEventResource;
-use Dedoc\Scramble\Attributes\Group;
-use Dedoc\Scramble\Attributes\HeaderParameter;
-use Dedoc\Scramble\Attributes\Response;
 use Illuminate\Http\JsonResponse;
 
-#[Group('Webhooks')]
 class PaymentXWebhookController extends Controller
 {
     /**
@@ -34,11 +30,6 @@ class PaymentXWebhookController extends Controller
      *
      * @throws WebhookEventIdReused
      */
-    #[HeaderParameter('X-PaymentX-Signature', 'Hex HMAC-SHA256 of the raw request body.', required: true, type: 'string')]
-    #[Response(200, 'Event recorded: processed, duplicate or ignored.', type: 'array{data: array{eventId: string, status: "processed"|"duplicate"|"ignored", reason: string|null, depositTransactionId: string|null, deliveryCount: int}}')]
-    #[Response(401, 'Missing or invalid signature. Nothing is recorded.', type: 'array{message: string, code: "invalid_signature"}')]
-    #[Response(413, 'Body larger than PAYMENTX_WEBHOOK_MAX_BYTES.', type: 'array{message: string, code: "payload_too_large"}')]
-    #[Response(503, 'No webhook secret configured: every webhook is refused.', type: 'array{message: string, code: "webhook_not_configured"}')]
     public function store(PaymentXWebhookRequest $request, ReceivePaymentXEvent $receivePaymentXEvent): JsonResponse
     {
         $webhookEvent = $receivePaymentXEvent->handle($request->eventPayload());

@@ -17,7 +17,6 @@ class WalletController extends Controller
      */
     public function store(StoreWalletRequest $request, CreateWallet $createWallet): WalletResource
     {
-        /** @status 201 */
         return new WalletResource($createWallet->handle($request->customer()));
     }
 
