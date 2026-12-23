@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Concerns\ResetsCommittedDatabase;
 use Tests\TestCase;
 
 /*
@@ -17,6 +18,11 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
+
+// Concurrency tests run work in separate PHP processes, which can only see committed data.
+pest()->extend(TestCase::class)
+    ->use(ResetsCommittedDatabase::class)
+    ->in('Concurrency');
 
 /*
 |--------------------------------------------------------------------------

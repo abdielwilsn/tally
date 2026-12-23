@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Ledger\Actions\OpenWalletAccount;
+use App\Modules\Ledger\Actions\RecordOpeningBalance;
 use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -31,6 +32,18 @@ class WalletFactory extends Factory
     {
         return $this->afterCreating(function (Wallet $wallet): void {
             $wallet->setRelation('ledgerAccount', app(OpenWalletAccount::class)->handle($wallet->id));
+        });
+    }
+
+    /**
+     * Fund the wallet with an opening balance, posted through the ledger so
+     * the entries, balance and running balance are all consistent.
+     */
+    public function withBalance(int $kobo): static
+    {
+        return $this->afterCreating(function (Wallet $wallet) use ($kobo): void {
+            app(RecordOpeningBalance::class)->handle($wallet->ledgerAccount->id, $kobo);
+            $wallet->ledgerAccount->refresh();
         });
     }
 }

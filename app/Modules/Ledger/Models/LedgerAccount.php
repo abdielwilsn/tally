@@ -3,6 +3,7 @@
 namespace App\Modules\Ledger\Models;
 
 use App\Modules\Ledger\Enums\LedgerAccountKind;
+use App\Modules\Ledger\Enums\SystemAccount;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
@@ -35,6 +36,22 @@ class LedgerAccount extends Model
         'balance' => 0,
         'currency' => 'NGN',
     ];
+
+    /**
+     * Find one of the platform's system accounts.
+     */
+    public static function system(SystemAccount $account): self
+    {
+        return static::query()->where('system_code', $account->value)->firstOrFail();
+    }
+
+    /**
+     * Whether the account belongs to a customer wallet (and so may never go negative).
+     */
+    public function isCustomerWallet(): bool
+    {
+        return $this->kind === LedgerAccountKind::CustomerWallet;
+    }
 
     /**
      * Get the attributes that should be cast.
