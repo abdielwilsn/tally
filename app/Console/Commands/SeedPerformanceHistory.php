@@ -2,9 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Modules\Reconciliation\Actions\GenerateReconciliationReport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Modules\Reconciliation\Actions\GenerateReconciliationReport;
 
 /**
  * Generates a large, financially consistent transaction history for the

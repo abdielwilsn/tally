@@ -1,15 +1,15 @@
 <?php
 
-use App\Modules\Ledger\Enums\EntryDirection;
-use App\Modules\Ledger\Enums\SystemAccount;
-use App\Modules\Ledger\Enums\TransactionType;
-use App\Modules\Ledger\Exceptions\InsufficientFunds;
-use App\Modules\Ledger\LedgerPoster;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Modules\Ledger\Enums\EntryDirection;
+use Modules\Ledger\Enums\SystemAccount;
+use Modules\Ledger\Enums\TransactionType;
+use Modules\Ledger\Exceptions\InsufficientFunds;
+use Modules\Ledger\LedgerPoster;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Ledger\Models\Transaction;
+use Modules\Wallets\Models\Wallet;
 
 it('debits one account, credits the other and records each running balance', function () {
     $source = Wallet::factory()->withBalance(10000)->create();

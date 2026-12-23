@@ -1,9 +1,9 @@
 <?php
 
-use App\Modules\Wallets\Models\Wallet;
-use App\Modules\Webhooks\PaymentX\PaymentXSignature;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\Wallets\Models\Wallet;
+use Modules\Webhooks\PaymentX\PaymentXSignature;
 
 it('accepts a body signed with the shared secret', function () {
     $wallet = Wallet::factory()->create();

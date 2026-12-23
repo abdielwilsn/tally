@@ -2,14 +2,14 @@
 
 namespace App\Console\Commands;
 
-use App\Modules\Ledger\Enums\EntryDirection;
-use App\Modules\Ledger\Enums\TransactionType;
-use App\Modules\Wallets\Models\Wallet;
-use App\Modules\Wallets\Queries\TransactionHistoryFilters;
-use App\Modules\Wallets\Queries\WalletTransactionHistory;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Modules\Ledger\Enums\EntryDirection;
+use Modules\Ledger\Enums\TransactionType;
+use Modules\Wallets\Models\Wallet;
+use Modules\Wallets\Queries\TransactionHistoryFilters;
+use Modules\Wallets\Queries\WalletTransactionHistory;
 
 /**
  * Runs EXPLAIN (ANALYZE, BUFFERS) on the exact query the transaction history

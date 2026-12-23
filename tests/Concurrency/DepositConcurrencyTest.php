@@ -1,10 +1,10 @@
 <?php
 
-use App\Modules\Deposits\Models\Deposit;
-use App\Modules\Wallets\Models\Wallet;
-use App\Modules\Webhooks\Models\WebhookEvent;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
+use Modules\Deposits\Models\Deposit;
+use Modules\Wallets\Models\Wallet;
+use Modules\Webhooks\Models\WebhookEvent;
 use Tests\Support\Concurrency\DeliverPaymentXEvent;
 
 /**

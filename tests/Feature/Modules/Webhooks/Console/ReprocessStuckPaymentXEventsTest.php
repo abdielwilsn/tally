@@ -1,12 +1,12 @@
 <?php
 
-use App\Modules\Ledger\Enums\EntryDirection;
-use App\Modules\Ledger\LedgerPoster;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\DB;
+use Modules\Ledger\Enums\EntryDirection;
+use Modules\Ledger\LedgerPoster;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Ledger\Models\Transaction;
+use Modules\Wallets\Models\Wallet;
 
 /**
  * Makes the next ledger posting crash between the debit and the credit,

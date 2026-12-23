@@ -156,7 +156,7 @@ php artisan notifications:provider flaky --failures=3
 
 ## Architecture
 
-The application is a modular monolith. Each folder in `app/Modules` owns its routes, rules and data access, and dependencies run one way only:
+The application is a modular monolith. Each folder in [`modules`](modules) owns its routes, rules and data access, and dependencies run one way only. `app` holds only what the modules share, and the two performance commands.
 
 | Module | Responsibility | Depends on |
 |---|---|---|
@@ -291,7 +291,7 @@ The diagram can't show these. They hold even if application code has a bug or so
 
 ### Transfers
 
-[`InitiateTransfer`](app/Modules/Transfers/Actions/InitiateTransfer.php) does everything in one database transaction:
+[`InitiateTransfer`](modules/Transfers/Actions/InitiateTransfer.php) does everything in one database transaction:
 
 1. **Lock both ledger accounts**, always in ID order. Transfers from A to B and from B to A then queue behind each other instead of deadlocking.
 2. **Look for an earlier transfer** with the same source wallet and reference. If the details match, return it. If they differ, refuse with a 409.
@@ -309,12 +309,12 @@ A transfer refused for insufficient funds is not stored, so the same reference c
 
 ### Webhooks
 
-[`ReceivePaymentXEvent`](app/Modules/Webhooks/Actions/ReceivePaymentXEvent.php) works in two steps:
+[`ReceivePaymentXEvent`](modules/Webhooks/Actions/ReceivePaymentXEvent.php) works in two steps:
 
 1. **Record the event** and commit it, so a crash later still leaves a trace.
-2. **Decide it once**, in a second transaction that locks the event and runs the handler for its type. For `deposit.success` that is [`CreditPaymentXDeposit`](app/Modules/Deposits/Actions/CreditPaymentXDeposit.php), which credits the wallet. Either both the credit and the outcome are saved, or neither is.
+2. **Decide it once**, in a second transaction that locks the event and runs the handler for its type. For `deposit.success` that is [`CreditPaymentXDeposit`](modules/Deposits/Actions/CreditPaymentXDeposit.php), which credits the wallet. Either both the credit and the outcome are saved, or neither is.
 
-The Webhooks module never calls Deposits. A new event type needs a class that implements [`PaymentXEventHandler`](app/Modules/Webhooks/Handling/PaymentXEventHandler.php), tagged in its module's service provider. An event type without a handler is recorded as `ignored`.
+The Webhooks module never calls Deposits. A new event type needs a class that implements [`PaymentXEventHandler`](modules/Webhooks/Handling/PaymentXEventHandler.php), tagged in its module's service provider. An event type without a handler is recorded as `ignored`.
 
 If the app crashes between the steps, the event stays `received`. PaymentX's next delivery finishes it, or `paymentx:reprocess-stuck` does. A different event ID for a deposit that was already credited is marked `duplicate`. The same reference with a different amount or wallet is `rejected`.
 

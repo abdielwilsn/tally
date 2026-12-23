@@ -2,9 +2,9 @@
 
 namespace Tests\Support;
 
-use App\Modules\Webhooks\PaymentX\PaymentXSignature;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Modules\Webhooks\PaymentX\PaymentXSignature;
 use Symfony\Component\HttpFoundation\Response;
 
 /**

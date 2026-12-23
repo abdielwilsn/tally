@@ -2,15 +2,15 @@
 
 namespace Database\Seeders;
 
-use App\Modules\Customers\Actions\CreateCustomer;
-use App\Modules\Ledger\Actions\RecordOpeningBalance;
-use App\Modules\Ledger\Enums\SystemAccount;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Wallets\Actions\CreateWallet;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Customers\Actions\CreateCustomer;
+use Modules\Ledger\Actions\RecordOpeningBalance;
+use Modules\Ledger\Enums\SystemAccount;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Wallets\Actions\CreateWallet;
+use Modules\Wallets\Models\Wallet;
 use RuntimeException;
 
 /**

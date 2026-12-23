@@ -1,17 +1,17 @@
 <?php
 
-use App\Modules\Ledger\Actions\RecordOpeningBalance;
-use App\Modules\Ledger\Exceptions\InsufficientFunds;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Notifications\Actions\RecordTransactionNotifications;
-use App\Modules\Notifications\Delivery\SimulatedNotificationProvider;
-use App\Modules\Notifications\Jobs\DeliverNotification;
-use App\Modules\Notifications\Models\Notification;
-use App\Modules\Transfers\Actions\InitiateTransfer;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Modules\Ledger\Actions\RecordOpeningBalance;
+use Modules\Ledger\Exceptions\InsufficientFunds;
+use Modules\Ledger\Models\Transaction;
+use Modules\Notifications\Actions\RecordTransactionNotifications;
+use Modules\Notifications\Delivery\SimulatedNotificationProvider;
+use Modules\Notifications\Jobs\DeliverNotification;
+use Modules\Notifications\Models\Notification;
+use Modules\Transfers\Actions\InitiateTransfer;
+use Modules\Wallets\Models\Wallet;
 
 it('notifies both wallets after a transfer with the documented payload', function () {
     $source = Wallet::factory()->withBalance(10000)->create();

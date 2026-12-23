@@ -1,10 +1,10 @@
 <?php
 
-use App\Modules\Notifications\Actions\AttemptNotificationDelivery;
-use App\Modules\Notifications\Delivery\SimulatedNotificationProvider;
-use App\Modules\Notifications\Jobs\DeliverNotification;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Bus;
+use Modules\Notifications\Actions\AttemptNotificationDelivery;
+use Modules\Notifications\Delivery\SimulatedNotificationProvider;
+use Modules\Notifications\Jobs\DeliverNotification;
 
 it('queues every pending notification that is due', function () {
     ['debit' => $debit, 'credit' => $credit] = $this->pendingTransferNotifications();

@@ -1,13 +1,13 @@
 <?php
 
-use App\Modules\Ledger\Actions\RecordOpeningBalance;
-use App\Modules\Ledger\Enums\EntryDirection;
-use App\Modules\Ledger\LedgerPoster;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Transfers\Models\Transfer;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\DB;
+use Modules\Ledger\Actions\RecordOpeningBalance;
+use Modules\Ledger\Enums\EntryDirection;
+use Modules\Ledger\LedgerPoster;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Ledger\Models\Transaction;
+use Modules\Transfers\Models\Transfer;
+use Modules\Wallets\Models\Wallet;
 
 /**
  * @return array{sourceWalletId: string, destinationWalletId: string, amount: int, reference: string}

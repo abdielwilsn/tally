@@ -1,13 +1,13 @@
 <?php
 
-use App\Modules\Customers\CustomersServiceProvider;
-use App\Modules\Deposits\DepositsServiceProvider;
-use App\Modules\Notifications\NotificationsServiceProvider;
-use App\Modules\Reconciliation\ReconciliationServiceProvider;
-use App\Modules\Transfers\TransfersServiceProvider;
-use App\Modules\Wallets\WalletsServiceProvider;
-use App\Modules\Webhooks\WebhooksServiceProvider;
 use App\Providers\AppServiceProvider;
+use Modules\Customers\CustomersServiceProvider;
+use Modules\Deposits\DepositsServiceProvider;
+use Modules\Notifications\NotificationsServiceProvider;
+use Modules\Reconciliation\ReconciliationServiceProvider;
+use Modules\Transfers\TransfersServiceProvider;
+use Modules\Wallets\WalletsServiceProvider;
+use Modules\Webhooks\WebhooksServiceProvider;
 
 return [
     AppServiceProvider::class,

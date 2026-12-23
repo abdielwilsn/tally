@@ -1,8 +1,8 @@
 <?php
 
-use App\Modules\Notifications\Actions\AttemptNotificationDelivery;
-use App\Modules\Notifications\Delivery\SimulatedNotificationProvider;
-use App\Modules\Notifications\Models\Notification;
+use Modules\Notifications\Actions\AttemptNotificationDelivery;
+use Modules\Notifications\Delivery\SimulatedNotificationProvider;
+use Modules\Notifications\Models\Notification;
 
 /**
  * Fails both notifications of a transfer on their only allowed attempt.

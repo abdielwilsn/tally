@@ -2,9 +2,9 @@
 
 namespace Tests\Support\Concurrency;
 
-use App\Modules\Ledger\Exceptions\InsufficientFunds;
-use App\Modules\Transfers\Actions\InitiateTransfer;
-use App\Modules\Transfers\Exceptions\TransferReferenceConflict;
+use Modules\Ledger\Exceptions\InsufficientFunds;
+use Modules\Transfers\Actions\InitiateTransfer;
+use Modules\Transfers\Exceptions\TransferReferenceConflict;
 use Throwable;
 
 /**

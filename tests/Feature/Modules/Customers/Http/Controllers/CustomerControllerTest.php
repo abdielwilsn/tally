@@ -1,6 +1,6 @@
 <?php
 
-use App\Modules\Customers\Models\Customer;
+use Modules\Customers\Models\Customer;
 
 it('creates a customer and returns 201', function () {
     $response = $this->postJson('/customers', ['name' => 'Ada Obi', 'email' => 'ada@example.test']);

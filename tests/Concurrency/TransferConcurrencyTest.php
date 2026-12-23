@@ -1,9 +1,9 @@
 <?php
 
-use App\Modules\Transfers\Models\Transfer;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
+use Modules\Transfers\Models\Transfer;
+use Modules\Wallets\Models\Wallet;
 use Tests\Support\Concurrency\AttemptTransfer;
 
 /*

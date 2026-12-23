@@ -1,8 +1,8 @@
 <?php
 
-use App\Modules\Reconciliation\Actions\GenerateReconciliationReport;
 use Database\Seeders\ReconciliationDiscrepancySeeder;
 use Illuminate\Support\Facades\DB;
+use Modules\Reconciliation\Actions\GenerateReconciliationReport;
 
 it('introduces three discrepancies that reconciliation detects', function () {
     $this->seed(ReconciliationDiscrepancySeeder::class);

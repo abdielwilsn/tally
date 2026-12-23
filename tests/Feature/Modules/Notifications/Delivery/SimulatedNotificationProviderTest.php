@@ -1,9 +1,9 @@
 <?php
 
-use App\Modules\Notifications\Delivery\SimulatedNotificationProvider;
-use App\Modules\Notifications\Exceptions\NotificationProviderUnavailable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Notifications\Delivery\SimulatedNotificationProvider;
+use Modules\Notifications\Exceptions\NotificationProviderUnavailable;
 
 /**
  * @return array{event: string, transactionId: string, walletId: string, amount: int, type: string}

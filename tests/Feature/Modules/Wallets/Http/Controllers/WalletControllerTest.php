@@ -1,10 +1,10 @@
 <?php
 
-use App\Modules\Customers\Models\Customer;
-use App\Modules\Ledger\Actions\OpenWalletAccount;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\DB;
+use Modules\Customers\Models\Customer;
+use Modules\Ledger\Actions\OpenWalletAccount;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Wallets\Models\Wallet;
 
 describe('store', function () {
     it('creates a zero-balance NGN wallet for an existing customer', function () {

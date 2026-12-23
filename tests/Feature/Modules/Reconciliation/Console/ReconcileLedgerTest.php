@@ -1,10 +1,10 @@
 <?php
 
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\Wallets\Models\Wallet;
 
 it('succeeds and says so when everything reconciles', function () {
     Wallet::factory()->withBalance(10000)->create();

@@ -1,10 +1,10 @@
 <?php
 
-use App\Modules\Notifications\Actions\AttemptNotificationDelivery;
-use App\Modules\Notifications\Delivery\NotificationProvider;
-use App\Modules\Notifications\Delivery\SimulatedNotificationProvider;
-use App\Modules\Notifications\Exceptions\NotificationProviderUnavailable;
 use Illuminate\Support\Facades\DB;
+use Modules\Notifications\Actions\AttemptNotificationDelivery;
+use Modules\Notifications\Delivery\NotificationProvider;
+use Modules\Notifications\Delivery\SimulatedNotificationProvider;
+use Modules\Notifications\Exceptions\NotificationProviderUnavailable;
 
 it('delivers a pending notification and skips any later attempt', function () {
     ['credit' => $notification] = $this->pendingTransferNotifications();

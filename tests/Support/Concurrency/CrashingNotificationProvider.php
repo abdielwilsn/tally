@@ -2,8 +2,8 @@
 
 namespace Tests\Support\Concurrency;
 
-use App\Modules\Notifications\Delivery\NotificationProvider;
-use App\Modules\Notifications\Delivery\SimulatedNotificationProvider;
+use Modules\Notifications\Delivery\NotificationProvider;
+use Modules\Notifications\Delivery\SimulatedNotificationProvider;
 
 /**
  * Kills the worker process mid-delivery, either before the simulated

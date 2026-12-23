@@ -2,11 +2,11 @@
 
 namespace Database\Seeders;
 
-use App\Modules\Customers\Actions\CreateCustomer;
-use App\Modules\Customers\Models\Customer;
-use App\Modules\Ledger\Actions\RecordOpeningBalance;
-use App\Modules\Wallets\Actions\CreateWallet;
 use Illuminate\Database\Seeder;
+use Modules\Customers\Actions\CreateCustomer;
+use Modules\Customers\Models\Customer;
+use Modules\Ledger\Actions\RecordOpeningBalance;
+use Modules\Wallets\Actions\CreateWallet;
 
 /**
  * Two customers with wallets for trying the API by hand.

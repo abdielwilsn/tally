@@ -1,7 +1,7 @@
 <?php
 
-use App\Modules\Ledger\Models\LedgerAccount;
 use Illuminate\Support\Facades\DB;
+use Modules\Ledger\Models\LedgerAccount;
 
 it('generates a consistent history with transfers, deposits and opening balances', function () {
     $this->artisan('perf:seed-history', ['--wallets' => 10, '--transactions' => 300])

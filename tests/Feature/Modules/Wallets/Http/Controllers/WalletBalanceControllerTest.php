@@ -1,7 +1,7 @@
 <?php
 
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\DB;
+use Modules\Wallets\Models\Wallet;
 
 it('returns the wallet balance in kobo', function () {
     $wallet = Wallet::factory()->create();

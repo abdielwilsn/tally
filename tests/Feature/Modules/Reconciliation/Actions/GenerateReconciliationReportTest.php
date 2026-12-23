@@ -1,18 +1,18 @@
 <?php
 
-use App\Modules\Ledger\Enums\SystemAccount;
-use App\Modules\Ledger\Enums\TransactionType;
-use App\Modules\Ledger\LedgerPoster;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Reconciliation\Actions\GenerateReconciliationReport;
-use App\Modules\Reconciliation\Reports\ReconciliationReport;
-use App\Modules\Transfers\Actions\InitiateTransfer;
-use App\Modules\Wallets\Models\Wallet;
-use App\Modules\Webhooks\Actions\ReceivePaymentXEvent;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Ledger\Enums\SystemAccount;
+use Modules\Ledger\Enums\TransactionType;
+use Modules\Ledger\LedgerPoster;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Ledger\Models\Transaction;
+use Modules\Reconciliation\Actions\GenerateReconciliationReport;
+use Modules\Reconciliation\Reports\ReconciliationReport;
+use Modules\Transfers\Actions\InitiateTransfer;
+use Modules\Wallets\Models\Wallet;
+use Modules\Webhooks\Actions\ReceivePaymentXEvent;
 
 beforeEach(function () {
     Bus::fake();

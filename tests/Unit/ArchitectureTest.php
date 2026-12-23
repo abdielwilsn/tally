@@ -5,7 +5,7 @@
 | Module boundaries
 |--------------------------------------------------------------------------
 |
-| The application is a modular monolith. Modules live in app/Modules and
+| The application is a modular monolith. Modules live in modules and
 | depend on each other in one direction only:
 |
 |   Ledger     the double-entry engine: knows accounts and IDs, nothing else
@@ -32,116 +32,116 @@ arch('configuration is only read through config()')
 
 arch('lower-level modules never depend on higher-level ones')
     ->expect([
-        'App\Modules\Customers',
-        'App\Modules\Wallets',
-        'App\Modules\Ledger',
+        'Modules\Customers',
+        'Modules\Wallets',
+        'Modules\Ledger',
     ])
     ->not->toUse([
-        'App\Modules\Transfers',
-        'App\Modules\Deposits',
-        'App\Modules\Notifications',
-        'App\Modules\Reconciliation',
-        'App\Modules\Webhooks',
+        'Modules\Transfers',
+        'Modules\Deposits',
+        'Modules\Notifications',
+        'Modules\Reconciliation',
+        'Modules\Webhooks',
     ]);
 
 arch('customers know nothing about wallets or the ledger')
-    ->expect('App\Modules\Customers')
-    ->not->toUse(['App\Modules\Wallets', 'App\Modules\Ledger']);
+    ->expect('Modules\Customers')
+    ->not->toUse(['Modules\Wallets', 'Modules\Ledger']);
 
 arch('the ledger knows nothing about customers or wallets')
-    ->expect('App\Modules\Ledger')
-    ->not->toUse(['App\Modules\Customers', 'App\Modules\Wallets']);
+    ->expect('Modules\Ledger')
+    ->not->toUse(['Modules\Customers', 'Modules\Wallets']);
 
 arch('webhooks know nothing about the modules that handle their events')
-    ->expect('App\Modules\Webhooks')
+    ->expect('Modules\Webhooks')
     ->not->toUse([
-        'App\Modules\Customers',
-        'App\Modules\Wallets',
-        'App\Modules\Ledger',
-        'App\Modules\Transfers',
-        'App\Modules\Deposits',
-        'App\Modules\Notifications',
-        'App\Modules\Reconciliation',
+        'Modules\Customers',
+        'Modules\Wallets',
+        'Modules\Ledger',
+        'Modules\Transfers',
+        'Modules\Deposits',
+        'Modules\Notifications',
+        'Modules\Reconciliation',
     ]);
 
 arch('transfers and deposits are independent of each other')
-    ->expect('App\Modules\Transfers')
-    ->not->toUse(['App\Modules\Deposits', 'App\Modules\Webhooks'])
-    ->and('App\Modules\Deposits')
-    ->not->toUse('App\Modules\Transfers');
+    ->expect('Modules\Transfers')
+    ->not->toUse(['Modules\Deposits', 'Modules\Webhooks'])
+    ->and('Modules\Deposits')
+    ->not->toUse('Modules\Transfers');
 
 arch('notifications never touch the ledger or money-moving modules')
-    ->expect('App\Modules\Notifications')
+    ->expect('Modules\Notifications')
     ->not->toUse([
-        'App\Modules\Ledger\LedgerPoster',
-        'App\Modules\Transfers',
-        'App\Modules\Deposits',
-        'App\Modules\Webhooks',
+        'Modules\Ledger\LedgerPoster',
+        'Modules\Transfers',
+        'Modules\Deposits',
+        'Modules\Webhooks',
     ]);
 
 arch('only transfers and deposits may post to the ledger')
-    ->expect('App\Modules\Ledger\LedgerPoster')
+    ->expect('Modules\Ledger\LedgerPoster')
     ->toOnlyBeUsedIn([
-        'App\Modules\Ledger',
-        'App\Modules\Transfers',
-        'App\Modules\Deposits',
+        'Modules\Ledger',
+        'Modules\Transfers',
+        'Modules\Deposits',
     ]);
 
 arch('reconciliation is read-only')
-    ->expect('App\Modules\Reconciliation')
+    ->expect('Modules\Reconciliation')
     ->not->toUse([
-        'App\Modules\Ledger\LedgerPoster',
-        'App\Modules\Transfers\Actions',
-        'App\Modules\Deposits\Actions',
-        'App\Modules\Webhooks\Actions',
+        'Modules\Ledger\LedgerPoster',
+        'Modules\Transfers\Actions',
+        'Modules\Deposits\Actions',
+        'Modules\Webhooks\Actions',
     ]);
 
 arch('a module\'s HTTP layer is private to that module')
-    ->expect('App\Modules\Customers\Http')->toOnlyBeUsedIn('App\Modules\Customers')
-    ->and('App\Modules\Wallets\Http')->toOnlyBeUsedIn('App\Modules\Wallets')
-    ->and('App\Modules\Ledger\Http')->toOnlyBeUsedIn('App\Modules\Ledger')
-    ->and('App\Modules\Transfers\Http')->toOnlyBeUsedIn('App\Modules\Transfers')
-    ->and('App\Modules\Deposits\Http')->toOnlyBeUsedIn('App\Modules\Deposits')
-    ->and('App\Modules\Webhooks\Http')->toOnlyBeUsedIn('App\Modules\Webhooks');
+    ->expect('Modules\Customers\Http')->toOnlyBeUsedIn('Modules\Customers')
+    ->and('Modules\Wallets\Http')->toOnlyBeUsedIn('Modules\Wallets')
+    ->and('Modules\Ledger\Http')->toOnlyBeUsedIn('Modules\Ledger')
+    ->and('Modules\Transfers\Http')->toOnlyBeUsedIn('Modules\Transfers')
+    ->and('Modules\Deposits\Http')->toOnlyBeUsedIn('Modules\Deposits')
+    ->and('Modules\Webhooks\Http')->toOnlyBeUsedIn('Modules\Webhooks');
 
 arch('controllers and commands leave queries and money to actions')
     ->expect([
-        'App\Modules\Customers\Http\Controllers',
-        'App\Modules\Wallets\Http\Controllers',
-        'App\Modules\Transfers\Http\Controllers',
-        'App\Modules\Webhooks\Http\Controllers',
-        'App\Modules\Webhooks\Console',
-        'App\Modules\Notifications\Console',
-        'App\Modules\Reconciliation\Console',
+        'Modules\Customers\Http\Controllers',
+        'Modules\Wallets\Http\Controllers',
+        'Modules\Transfers\Http\Controllers',
+        'Modules\Webhooks\Http\Controllers',
+        'Modules\Webhooks\Console',
+        'Modules\Notifications\Console',
+        'Modules\Reconciliation\Console',
     ])
     ->not->toUse([
         'Illuminate\Support\Facades\DB',
-        'App\Modules\Ledger\LedgerPoster',
+        'Modules\Ledger\LedgerPoster',
     ]);
 
 arch('commands do not query models themselves')
     ->expect([
-        'App\Modules\Webhooks\Console',
-        'App\Modules\Notifications\Console',
-        'App\Modules\Reconciliation\Console',
+        'Modules\Webhooks\Console',
+        'Modules\Notifications\Console',
+        'Modules\Reconciliation\Console',
     ])
     ->not->toUse([
-        'App\Modules\Webhooks\Models',
-        'App\Modules\Deposits\Models',
-        'App\Modules\Notifications\Models',
-        'App\Modules\Ledger\Models',
-        'App\Modules\Transfers\Models',
-        'App\Modules\Wallets\Models',
+        'Modules\Webhooks\Models',
+        'Modules\Deposits\Models',
+        'Modules\Notifications\Models',
+        'Modules\Ledger\Models',
+        'Modules\Transfers\Models',
+        'Modules\Wallets\Models',
     ]);
 
 arch('actions do not depend on the HTTP layer')
-    ->expect('App\Modules')
+    ->expect('Modules')
     ->not->toUse('Illuminate\Http\Request')
     ->ignoring([
-        'App\Modules\Customers\Http',
-        'App\Modules\Wallets\Http',
-        'App\Modules\Ledger\Http',
-        'App\Modules\Transfers\Http',
-        'App\Modules\Deposits\Http',
-        'App\Modules\Webhooks\Http',
+        'Modules\Customers\Http',
+        'Modules\Wallets\Http',
+        'Modules\Ledger\Http',
+        'Modules\Transfers\Http',
+        'Modules\Deposits\Http',
+        'Modules\Webhooks\Http',
     ]);

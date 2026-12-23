@@ -1,11 +1,11 @@
 <?php
 
-use App\Modules\Ledger\Actions\RecordOpeningBalance;
-use App\Modules\Transfers\Actions\InitiateTransfer;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
+use Modules\Ledger\Actions\RecordOpeningBalance;
+use Modules\Transfers\Actions\InitiateTransfer;
+use Modules\Wallets\Models\Wallet;
 use Symfony\Component\HttpFoundation\Response;
 
 beforeEach(function () {

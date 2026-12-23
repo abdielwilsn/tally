@@ -1,8 +1,8 @@
 <?php
 
-use App\Modules\Notifications\Actions\AttemptNotificationDelivery;
 use Illuminate\Support\Facades\Concurrency;
 use Illuminate\Support\Facades\DB;
+use Modules\Notifications\Actions\AttemptNotificationDelivery;
 use Tests\Support\Concurrency\AttemptNotificationDeliveryInProcess;
 
 /**

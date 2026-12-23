@@ -1,9 +1,9 @@
 <?php
 
-use App\Modules\Webhooks\Enums\WebhookOutcomeReason;
-use App\Modules\Webhooks\Handling\PaymentXEventHandler;
-use App\Modules\Webhooks\Handling\WebhookEventOutcome;
 use Illuminate\Support\Facades\DB;
+use Modules\Webhooks\Enums\WebhookOutcomeReason;
+use Modules\Webhooks\Handling\PaymentXEventHandler;
+use Modules\Webhooks\Handling\WebhookEventOutcome;
 
 it('gives an event to the handler tagged for its type and records the outcome it returns', function () {
     $refundHandler = new class implements PaymentXEventHandler

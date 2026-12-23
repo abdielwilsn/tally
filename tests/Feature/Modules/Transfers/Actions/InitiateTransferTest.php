@@ -1,14 +1,14 @@
 <?php
 
-use App\Modules\Customers\Models\Customer;
-use App\Modules\Ledger\Enums\TransactionType;
-use App\Modules\Ledger\LedgerPoster;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Transfers\Actions\InitiateTransfer;
-use App\Modules\Transfers\Models\Transfer;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Modules\Customers\Models\Customer;
+use Modules\Ledger\Enums\TransactionType;
+use Modules\Ledger\LedgerPoster;
+use Modules\Ledger\Models\Transaction;
+use Modules\Transfers\Actions\InitiateTransfer;
+use Modules\Transfers\Models\Transfer;
+use Modules\Wallets\Models\Wallet;
 
 it('surfaces a unique violation unrelated to the reference instead of reporting a reference conflict', function () {
     $source = Wallet::factory()->withBalance(10000)->create();

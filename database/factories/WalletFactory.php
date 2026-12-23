@@ -2,11 +2,11 @@
 
 namespace Database\Factories;
 
-use App\Modules\Customers\Models\Customer;
-use App\Modules\Ledger\Actions\OpenWalletAccount;
-use App\Modules\Ledger\Actions\RecordOpeningBalance;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Modules\Customers\Models\Customer;
+use Modules\Ledger\Actions\OpenWalletAccount;
+use Modules\Ledger\Actions\RecordOpeningBalance;
+use Modules\Wallets\Models\Wallet;
 
 /**
  * @extends Factory<Wallet>

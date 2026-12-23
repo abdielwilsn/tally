@@ -2,11 +2,11 @@
 
 namespace Tests\Support;
 
-use App\Modules\Notifications\Models\Notification;
-use App\Modules\Transfers\Actions\InitiateTransfer;
-use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
+use Modules\Notifications\Models\Notification;
+use Modules\Transfers\Actions\InitiateTransfer;
+use Modules\Wallets\Models\Wallet;
 
 /**
  * Creates real outbox rows through a real transfer, for tests about what

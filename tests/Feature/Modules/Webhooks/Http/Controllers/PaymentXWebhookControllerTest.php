@@ -1,14 +1,14 @@
 <?php
 
-use App\Modules\Deposits\Models\Deposit;
-use App\Modules\Ledger\Enums\EntryDirection;
-use App\Modules\Ledger\Enums\SystemAccount;
-use App\Modules\Ledger\LedgerPoster;
-use App\Modules\Ledger\Models\LedgerAccount;
-use App\Modules\Ledger\Models\Transaction;
-use App\Modules\Wallets\Models\Wallet;
-use App\Modules\Webhooks\Models\WebhookEvent;
 use Illuminate\Support\Facades\DB;
+use Modules\Deposits\Models\Deposit;
+use Modules\Ledger\Enums\EntryDirection;
+use Modules\Ledger\Enums\SystemAccount;
+use Modules\Ledger\LedgerPoster;
+use Modules\Ledger\Models\LedgerAccount;
+use Modules\Ledger\Models\Transaction;
+use Modules\Wallets\Models\Wallet;
+use Modules\Webhooks\Models\WebhookEvent;
 
 function depositWalletBalance(Wallet $wallet): int
 {

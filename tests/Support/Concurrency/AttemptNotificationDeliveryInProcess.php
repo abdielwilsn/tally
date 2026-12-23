@@ -2,8 +2,8 @@
 
 namespace Tests\Support\Concurrency;
 
-use App\Modules\Notifications\Actions\AttemptNotificationDelivery;
-use App\Modules\Notifications\Delivery\NotificationProvider;
+use Modules\Notifications\Actions\AttemptNotificationDelivery;
+use Modules\Notifications\Delivery\NotificationProvider;
 
 /**
  * Runs one delivery attempt inside a separate PHP process, starting at a
