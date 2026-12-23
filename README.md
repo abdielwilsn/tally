@@ -112,6 +112,8 @@ php artisan test
 | `NOTIFICATIONS_MAX_ATTEMPTS` | `5` | Attempts before a notification is marked `failed` |
 | `NOTIFICATIONS_BACKOFF_SECONDS` | `60,300,900,3600` | Wait after each failed attempt |
 | `NOTIFICATIONS_LEASE_SECONDS` | `60` | How long a worker owns a notification. Must be longer than the provider's timeout |
+| `LOG_STACK` | `single` | `single` writes logs to a file, `stderr` sends them to the terminal or container |
+| `LOG_STDERR_STREAM` | `php://stderr` | Where `stderr` logs go. Only a scheduler in a container needs to change it, as [Observability](#observability) explains |
 
 ## Using the API
 
@@ -129,7 +131,7 @@ Requests and responses are JSON. Amounts are whole kobo, and results are inside 
 | POST | `/webhooks/paymentx` | 200 | 401 bad signature, 409 conflicting details, 422 deposit can't be credited, 503 no secret configured |
 | GET | `/health` | 200 | 503 database unavailable |
 
-Every error has a `message` and a stable `code`. Business refusals use their own, such as `insufficient_funds`. Validation errors use `validation_failed` and list the fields in `errors`. Any endpoint can also return 413 for a body over 64 KB, or 500 with `server_error` and a `correlationId` to quote when reporting it.
+Every error has a `message` and a stable `code`, with one exception: a signed deposit that can't be credited returns the recorded event, with the cause in `data.reason`. Business refusals use their own, such as `insufficient_funds`. Validation errors use `validation_failed` and list the fields in `errors`. Any endpoint can also return 413 for a body over 64 KB, or 500 with `server_error` and a `correlationId` to quote when reporting it.
 
 Every response has an `X-Correlation-ID` header. Send your own to have it used instead.
 
@@ -153,6 +155,16 @@ Every response has an `X-Correlation-ID` header. Send your own to have it used i
 | Transfer | `id`, `status`, `sourceWalletId`, `destinationWalletId`, `amount`, `currency`, `reference`, `createdAt`. The `Idempotent-Replayed` header says whether this was a retry |
 | Transaction history | A list of `id`, `transactionId`, `transactionType`, `type`, `amount`, `balanceAfter`, `currency`, `createdAt`. `meta.nextCursor` fetches the next page and is null on the last one |
 | Webhook | `eventId`, `status` (`processed`, `duplicate`, `ignored` or `rejected`), `reason`, `depositTransactionId`, `deliveryCount` |
+
+### Postman
+
+Import [`docs/postman/tally.postman_collection.json`](docs/postman/tally.postman_collection.json) and set its `webhookSecret` variable to your `PAYMENTX_WEBHOOK_SECRET`. With Docker, this prints it:
+
+```bash
+docker compose exec api grep PAYMENTX_WEBHOOK_SECRET .env
+```
+
+Then run the whole collection, or send the requests one by one from the top. It saves the IDs, signs the deposits and checks every response.
 
 ### Examples
 
@@ -366,9 +378,14 @@ Notifications are written to an outbox table in the same transaction as the mone
 | A worker crashes before sending | Its lease expires and another worker sends it |
 | The provider accepts, then the worker crashes | It is sent again with the same ID, and the provider ignores the repeat |
 | Several workers pick the same job | One atomic update lets only one of them claim it |
-| It keeps failing | After the maximum attempts it is marked `failed` and logged. `notifications:retry-failed` tries again |
+| It keeps failing, or keeps crashing its worker | After the maximum attempts it is marked `failed` and logged. `notifications:retry-failed` tries again |
 
-**What remains:** a real provider that ignores our ID could send a message twice. If the scheduler is not running, retries and missed notifications wait until it is.
+**What remains:**
+
+- **A message can arrive twice** if a real provider ignores our ID. A crash can cause this, and so can a provider call that outlasts the 60-second lease, because another worker then sends it again.
+- **`failed` means delivery was never confirmed.** If the worker died on its last attempt, the provider may already have the notification. Retrying is safe, because the ID stays the same.
+- **Order is not guaranteed.** A later transaction's notification can arrive before an earlier one.
+- **Retries need the scheduler.** While it is not running, retries and missed notifications wait. If it is killed mid-run, they can wait up to five minutes more.
 
 ## Reconciliation
 
@@ -381,6 +398,7 @@ This read-only command recalculates each balance from its entries and compares i
 - transactions without a matching debit and credit
 - broken running balances
 - transfers or deposits that are missing, or disagree with the ledger
+- deposits that differ from what PaymentX sent, or were received but never processed
 - totals that don't add up across the whole ledger
 
 It reports opening balances, deposits and transfers separately, and exits with code 1 if anything is wrong. Add `--format=json` for a machine-readable report. It never changes data: a person should find the cause before any money moves.
@@ -407,13 +425,14 @@ php artisan db:seed --class=ReconciliationDiscrepancySeeder
 - **Request limits:** bodies over 64 KB are refused before anything parses them, and history pages hold at most 100 entries.
 - **SQL injection:** values from requests are always passed as bound parameters.
 - **Secrets:** they come from environment variables, and `.env` is not committed.
-- **Logs:** they contain IDs and references, never names, emails, request bodies or signatures. Failed queries are logged with `?` in place of their values.
+- **Logs:** they contain IDs and references, never names, emails, request bodies or signatures. Failed queries are logged with `?` in place of their values, and the row values PostgreSQL adds to its errors are removed.
 - **Errors:** an unexpected failure returns a generic 500, and its cause goes only to the logs. Set `APP_DEBUG=false` outside local development, because with it on, error responses include SQL and stack traces.
 
 **Rate limiting belongs in the API gateway.** This service only sees the gateway's IP address, so a limit here would treat all customers as one caller.
 
 **Authorisation is not implemented.** The assessment places customer endpoints behind a trusted authentication layer. In production, that layer would supply the customer's identity, and each request would be checked before its action runs:
 
+- **Opening a wallet:** `customerId` must be the customer's own ID.
 - **Reading a wallet, balance or history:** `wallets.customer_id` must match the customer.
 - **Making a transfer:** the customer must own the source wallet. The destination can belong to anyone.
 - **Reading a transfer:** the customer must own one of its two wallets.
@@ -424,7 +443,7 @@ A failed check should return 404, so that callers can't discover which wallets e
 
 **One ID per request.** The `X-Correlation-ID` in the response is also on every log line for that request, on the ledger transaction or webhook event it created, and on its notifications, including later retries.
 
-**Structured logs.** Each line of `storage/logs/laravel.log` is one JSON object. Set `LOG_STACK=stderr` to send them to a container platform instead, as the Docker setup does. A completed transfer looks like this, without its timestamp fields:
+**Structured logs.** Each line of `storage/logs/laravel.log` is one JSON object. Set `LOG_STACK=stderr` to send them to a container platform instead, as the Docker setup does. Then start the scheduler with `LOG_STDERR_STREAM=php://fd/3 php artisan schedule:work 3>&2`, because Laravel discards what scheduled commands print. A completed transfer looks like this, without its timestamp fields:
 
 ```json
 {"message":"Completed a transfer.","context":{"transaction_id":"01a2…","reference":"TRF-2026-00001","source_wallet_id":"01a2…","destination_wallet_id":"01a2…"},"level_name":"INFO","extra":{"correlation_id":"01a2…"}}
@@ -442,11 +461,13 @@ With Docker, this searches the API, worker and scheduler together:
 docker compose logs | grep 'the-correlation-id'
 ```
 
+To find a payment, search for its transfer reference, or for PaymentX's deposit reference or event ID. The line you find has the correlation ID.
+
 | Logged | Level |
 |---|---|
-| Completed and repeated transfers, handled webhook events, delivered notifications, business refusals | info |
-| Rejected deposits, bad signatures, notification attempts that will be retried | warning |
-| Unexpected exceptions, failed background jobs, notifications that ran out of attempts, reconciliation discrepancies | error |
+| Completed and repeated transfers, handled and recovered webhook events, delivered notifications, business refusals | info |
+| Rejected deposits, bad signatures, reused event IDs, notifications that couldn't be queued, notification attempts that will be retried | warning |
+| Unexpected exceptions, failed background jobs, webhook events that couldn't be recovered, notifications that ran out of attempts, reconciliation discrepancies | error |
 | Missing webhook secret | critical |
 
 **Health.** `GET /health` runs a query and returns 503 if the database doesn't answer. `GET /up` only shows that the application is running. Use `/health` to decide where to send traffic, and `/up` to decide whether to restart a process: restarting it won't fix a database outage.
@@ -466,7 +487,7 @@ These are plans. None of them has been load-tested.
 
 **Several app and worker instances.** The app keeps no state in memory, and correctness comes from database locks, so instances can be added freely. Run one scheduler, or add `onOneServer()` to its tasks.
 
-**Connection exhaustion.** Put PgBouncer in transaction mode in front of PostgreSQL, cap the number of PHP processes, and set `lock_timeout` and `statement_timeout` so that stuck requests fail quickly. Clients can safely retry with the same reference.
+**Connection exhaustion.** Put PgBouncer in transaction mode in front of PostgreSQL, cap the number of PHP processes, and set `lock_timeout` and `statement_timeout` so that stuck requests fail quickly. Clients can safely retry with the same reference. With PHP, transaction mode needs PgBouncer 1.21 or newer with `max_prepared_statements` above zero, and libpq 17 or newer. Without them, [prepared statements can fail](https://www.pgbouncer.org/faq.html).
 
 **Schema changes.** Add first, deploy code that works with both versions, and remove later. Build indexes with `CONCURRENTLY`, and add constraints as `NOT VALID` before validating them. Laravel's destructive commands are already blocked in production.
 
@@ -474,7 +495,7 @@ These are plans. None of them has been load-tested.
 
 **Investigating a discrepancy.** Start from the reconciliation report, then replay the account's entries in ID order to find where `balance_after` first goes wrong. Follow the transaction to its transfer or webhook event. Correct it with a new balancing transaction, never by editing a row.
 
-**Securing it.** Run the app as a database role that doesn't own the tables, so that it can't disable the triggers. Use TLS, keep secrets in a secret manager, rotate the webhook secret and add rate limits.
+**Securing it.** Run the app as a database role that doesn't own the tables, so that it can't disable the triggers. Set `log_error_verbosity = terse` in PostgreSQL, because its own log also records row values. Use TLS, keep secrets in a secret manager, rotate the webhook secret and add rate limits.
 
 **Metrics and alerts**
 
@@ -526,21 +547,31 @@ These are plans. None of them has been load-tested.
 
 ## Known limitations
 
-**Not finished, in the order I would fix them**
+Nothing the assessment requires is missing. These are its limits, and what I would do about them.
 
-1. **A reused webhook event ID is only in the logs.** If it arrives with different data it is refused with a 409, but the second payload is not saved.
-2. **Deposits finished by `paymentx:reprocess-stuck` have no correlation ID of their own.** The webhook event that links to them has it.
+**With more time, in this order**
+
+1. **Split the PaymentX clearing account.** Every deposit locks its one row, so deposits run one at a time. This is the first limit on growth.
+2. **Add refunds and reversals.** Correcting a mistake needs a new transaction type, and there isn't one yet.
+3. **Check who owns each wallet,** once the authentication layer passes on the customer's identity. The rules are under [Security](#security).
+4. **Speed up two history filters for very busy wallets:** an old date range, and the transaction type. [`docs/performance.md`](docs/performance.md) has the options.
+5. **Save the second payload when a webhook event ID is reused with different data.** It is refused with a 409, but only the logs show it.
+
+**Technical debt**
+
+- `webhook_events` can only link to a deposit, and some of its reasons are about deposits. Another event type that moves money needs a more general link and an updated reconciliation check.
+- Deposits finished by `paymentx:reprocess-stuck` have no correlation ID of their own. The webhook event that links to them has it.
+- If the daily reconciliation is killed mid-run, its scheduler lock lasts 24 hours, so the next day's run can be skipped. Running `ledger:reconcile` by hand still works.
 
 **Known weaknesses**
 
-- Deposits run one at a time because they share one clearing account.
-- There is no reversal or refund. Correcting a mistake needs a new transaction type.
-- `webhook_events` can only link to a deposit, and some of its reasons are about deposits. Another event type that moves money needs a more general link and an updated reconciliation check.
+- The scaling plan is not load-tested, and the performance figures come from one laptop.
 - A rejected event is final. If its wallet is created later, PaymentX must send a new event ID.
 - Timestamps are stored to the second. Ordering uses entry IDs, so it is not affected.
 
 **Assumptions**
 
+- Customer endpoints sit behind a trusted authentication layer, and an API gateway limits how fast customers can call them.
 - IDs are UUIDs. Values like `wallet-001` in the assessment are treated as examples.
 - `type` in the history filter means `debit` or `credit`, as in the assessment's example. The kind of transaction is `transactionType`.
 - No single deposit is above ₦1 trillion. The limit stops one mistaken amount from overflowing a balance.
@@ -548,34 +579,40 @@ These are plans. None of them has been load-tested.
 
 ## AI usage
 
-<!-- Drafted from the session history. Read it, correct it and put it in your own words before submitting. -->
 
-I used Claude Code throughout: to discuss the architecture, write most of the code, tests and documentation, and review the result against the brief. I set the direction, approved the plan for each main step and decided what to change.
 
-**How I checked its work**
+I used Claude Code. It suggested designs and wrote most of the code, tests and documentation. I made the decisions, questioned anything I wasn't sure about, and tested the result.
 
-- Money, locking and concurrency are tested on a real PostgreSQL database, with separate PHP processes competing for the same rows.
-- Rules were broken on purpose to confirm that a test fails when they are.
-- The performance claims come from measured execution plans, saved in [`docs/performance`](docs/performance).
-- Setup and the API were run from a clean copy, not only through tests.
+**What I decided or changed**
 
-**What I changed or rejected**
+- **A modular monolith.** I raised the idea, then chose the version whose boundaries are enforced by tests.
+- **Correctness before speed.** I challenged keeping debits and credits in one table, and asked for whatever keeps the money correct, not whatever is fastest. One table won on those terms: see [decision 2](#2-one-table-for-debits-and-credits).
+- **Money rules in PostgreSQL, not only in the code.** I decided to keep them there, even though most need raw SQL that Laravel's schema builder can't express. A bug in the code still can't overdraw a wallet or unbalance the ledger.
+- **Money as whole kobo.** The assessment asks for minor units. I chose whole numbers in `bigint` columns over decimals, because PostgreSQL and PHP both handle them exactly.
+- **Webhooks as their own module.** They were first built inside Deposits. I had them split out, because PaymentX events don't have to be deposits.
+- **A simpler, clearer project.** I had the generated OpenAPI documentation removed, the modules moved out of `app`, logic moved from console commands into actions, vague names replaced, and Docker Compose added.
 
-- Webhooks were first built inside Deposits. I had them split out, because receiving events is a separate concern.
-- I had the generated OpenAPI documentation removed in favour of this README, and the modules moved out of `app`.
-- I had logic moved out of the console commands into actions, and unclear names replaced across the code.
-- I questioned using one table for debits and credits. We kept it, for the reasons in [decision 2](#2-one-table-for-debits-and-credits).
+**What I caught**
 
-**What it got wrong**
+- **The same bug in two places.** I asked how sign-up and transfers handle database errors. Sign-up reported any uniqueness error as "email already registered", and transfers reported it as a reused reference. Either could have hidden a real fault. Both now check the cause first.
+
+
+**What testing caught**
 
 - The performance data generator created deposits without their webhook events. Reconciliation flagged all 19,901 of them.
-- The first database diagram had mistakes that only showed when it was reviewed against the brief again.
-- The CI workflow had no database, so it failed on every push until PostgreSQL was added.
-- A final review with hostile input found that a NUL character in a customer's email was accepted, and that the database then silently stored only the text before it. It also found input that caused 500 errors. All are fixed and tested.
+- A NUL character in a customer's email was accepted, and the database silently stored only the text before it.
+- In Docker, the scheduler's error details never reached the logs. The first fix passed every test but still logged nothing in a real container, so both the fix and its test were replaced.
+
+**How I checked the work**
+
+- I went through the brief one task at a time, had each requirement checked against the running application, and had the gaps fixed.
+- I ran the performance exercise, a notification outage and recovery, and a reconciliation of deliberately damaged records myself.
+- Money and concurrency tests use a real PostgreSQL database, with separate processes competing for the same rows.
+- 47 rules were broken on purpose, one at a time, to see whether a test noticed. 46 were caught. The last is a backup check that the locking makes unreachable.
 
 ## Time spent
 
-<!-- Estimated from session and commit times. Add any time spent outside those sessions, and correct the rest. -->
+
 
 About 7.25 hours, in one day.
 
