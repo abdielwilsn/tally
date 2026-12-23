@@ -16,6 +16,8 @@ Built with Laravel 13, PHP 8.5 and PostgreSQL. All amounts are whole numbers of 
 - [Production readiness](#production-readiness)
 - [Architecture decisions](#architecture-decisions)
 - [Known limitations](#known-limitations)
+- [AI usage](#ai-usage)
+- [Time spent](#time-spent)
 
 ## Setup
 
@@ -543,3 +545,49 @@ These are plans. None of them has been load-tested.
 - `type` in the history filter means `debit` or `credit`, as in the assessment's example. The kind of transaction is `transactionType`.
 - No single deposit is above ₦1 trillion. The limit stops one mistaken amount from overflowing a balance.
 - Opening balances exist only for demo data, tests and migrating from another system. Wallets created through the API start at zero.
+
+## AI usage
+
+<!-- Drafted from the session history. Read it, correct it and put it in your own words before submitting. -->
+
+I used Claude Code throughout: to discuss the architecture, write most of the code, tests and documentation, and review the result against the brief. I set the direction, approved the plan for each main step and decided what to change.
+
+**How I checked its work**
+
+- Money, locking and concurrency are tested on a real PostgreSQL database, with separate PHP processes competing for the same rows.
+- Rules were broken on purpose to confirm that a test fails when they are.
+- The performance claims come from measured execution plans, saved in [`docs/performance`](docs/performance).
+- Setup and the API were run from a clean copy, not only through tests.
+
+**What I changed or rejected**
+
+- Webhooks were first built inside Deposits. I had them split out, because receiving events is a separate concern.
+- I had the generated OpenAPI documentation removed in favour of this README, and the modules moved out of `app`.
+- I had logic moved out of the console commands into actions, and unclear names replaced across the code.
+- I questioned using one table for debits and credits. We kept it, for the reasons in [decision 2](#2-one-table-for-debits-and-credits).
+
+**What it got wrong**
+
+- The performance data generator created deposits without their webhook events. Reconciliation flagged all 19,901 of them.
+- The first database diagram had mistakes that only showed when it was reviewed against the brief again.
+- The CI workflow had no database, so it failed on every push until PostgreSQL was added.
+- A final review with hostile input found that a NUL character in a customer's email was accepted, and that the database then silently stored only the text before it. It also found input that caused 500 errors. All are fixed and tested.
+
+## Time spent
+
+<!-- Estimated from session and commit times. Add any time spent outside those sessions, and correct the rest. -->
+
+About 7.25 hours, in one day.
+
+| Work | Hours |
+|---|---|
+| Project setup | 0.5 |
+| Architecture and database design | 0.5 |
+| Customers, wallets, ledger and transfers | 1 |
+| Deposits and webhooks | 1.75 |
+| Notifications | 0.25 |
+| Transaction history and performance | 0.5 |
+| Reconciliation | 0.25 |
+| Diagram and README | 0.75 |
+| Refactoring and module boundaries | 0.75 |
+| Requirements review, observability, Docker and fixes | 1 |
