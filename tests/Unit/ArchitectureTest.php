@@ -8,8 +8,11 @@
 | The application is a modular monolith. Modules live in app/Modules and
 | depend on each other in one direction only:
 |
-|   Customers <- Wallets <- Ledger <- Transfers / Deposits -> Notifications
-|                                 <- Reconciliation (read-only)
+|   Ledger     the double-entry engine: knows accounts and IDs, nothing else
+|   Customers  knows nothing about other modules
+|   Wallets    -> Customers, Ledger (opens each wallet's ledger account)
+|   Transfers, Deposits -> Wallets, Ledger, Notifications
+|   Reconciliation      -> Wallets, Ledger (read-only)
 |
 | Only the Ledger module may move money: Transfers and Deposits validate
 | their own business rules and then hand off to the Ledger.
@@ -42,9 +45,9 @@ arch('customers know nothing about wallets or the ledger')
     ->expect('App\Modules\Customers')
     ->not->toUse(['App\Modules\Wallets', 'App\Modules\Ledger']);
 
-arch('wallets know nothing about the ledger')
-    ->expect('App\Modules\Wallets')
-    ->not->toUse('App\Modules\Ledger');
+arch('the ledger knows nothing about customers or wallets')
+    ->expect('App\Modules\Ledger')
+    ->not->toUse(['App\Modules\Customers', 'App\Modules\Wallets']);
 
 arch('transfers and deposits are independent of each other')
     ->expect('App\Modules\Transfers')

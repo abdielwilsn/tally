@@ -1,0 +1,58 @@
+<?php
+
+use App\Modules\Customers\Models\Customer;
+
+it('creates a customer and returns 201', function () {
+    $response = $this->postJson('/customers', ['name' => 'Ada Obi', 'email' => 'ada@example.test']);
+
+    $response->assertCreated()
+        ->assertJsonPath('data.name', 'Ada Obi')
+        ->assertJsonPath('data.email', 'ada@example.test');
+    expect($response->json('data.id'))->toBeUuid();
+    $this->assertDatabaseHas('customers', ['id' => $response->json('data.id'), 'email' => 'ada@example.test']);
+});
+
+it('stores the email in lower case', function () {
+    $response = $this->postJson('/customers', ['name' => 'Ada Obi', 'email' => 'Ada.Obi@Example.TEST']);
+
+    $response->assertCreated()->assertJsonPath('data.email', 'ada.obi@example.test');
+});
+
+it('returns 409 when the email is already registered in any letter case', function () {
+    Customer::factory()->create(['email' => 'ada@example.test']);
+
+    $response = $this->postJson('/customers', ['name' => 'Another Ada', 'email' => 'ADA@example.test']);
+
+    $response->assertConflict()->assertExactJson([
+        'message' => 'A customer with this email address already exists.',
+        'code' => 'customer_email_taken',
+    ]);
+    $this->assertDatabaseCount('customers', 1);
+});
+
+it('returns 422 when name and email are missing', function () {
+    $response = $this->postJson('/customers', []);
+
+    $response->assertUnprocessable()->assertJsonValidationErrors([
+        'name' => 'The name field is required.',
+        'email' => 'The email field is required.',
+    ]);
+    $this->assertDatabaseCount('customers', 0);
+});
+
+it('returns 422 for an invalid email address', function (string $email, string $message) {
+    $response = $this->postJson('/customers', ['name' => 'Ada Obi', 'email' => $email]);
+
+    $response->assertUnprocessable()->assertJsonValidationErrors(['email' => $message]);
+})->with([
+    'not an email' => ['ada-at-example', 'The email field must be a valid email address.'],
+    'too long' => [str_repeat('a', 310).'@example.test', 'The email field must not be greater than 320 characters.'],
+]);
+
+it('returns 422 when the name is longer than 200 characters', function () {
+    $response = $this->postJson('/customers', ['name' => str_repeat('a', 201), 'email' => 'ada@example.test']);
+
+    $response->assertUnprocessable()->assertJsonValidationErrors([
+        'name' => 'The name field must not be greater than 200 characters.',
+    ]);
+});
