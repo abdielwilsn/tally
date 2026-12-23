@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Ledger\Actions\RecordOpeningBalance;
 use Modules\Ledger\Enums\EntryDirection;
 use Modules\Ledger\LedgerPoster;
@@ -85,6 +86,19 @@ describe('store', function () {
             ->and(walletBalance($destination))->toBe(5000)
             ->and(Transfer::query()->count())->toBe(1);
     });
+
+    it('returns the original transfer when a retry writes a wallet ID in a different letter case', function (string $field) {
+        $source = Wallet::factory()->withBalance(10000)->create();
+        $destination = Wallet::factory()->create();
+        $transferDetails = transferPayload($source, $destination);
+        $original = $this->postJson('/transfers', $transferDetails)->assertCreated();
+
+        $retry = $this->postJson('/transfers', [...$transferDetails, $field => Str::upper($transferDetails[$field])]);
+
+        $retry->assertOk()->assertExactJson($original->json());
+        expect(walletBalance($source))->toBe(5000)
+            ->and(walletBalance($destination))->toBe(5000);
+    })->with(['sourceWalletId', 'destinationWalletId']);
 
     it('returns the original transfer even when the wallet can no longer afford it', function () {
         $source = Wallet::factory()->withBalance(5000)->create();
@@ -196,6 +210,15 @@ describe('store', function () {
         $wallet = Wallet::factory()->withBalance(10000)->create();
 
         $response = $this->postJson('/transfers', transferPayload($wallet, $wallet));
+
+        $response->assertUnprocessable()->assertJsonValidationErrors(['destinationWalletId' => 'A wallet cannot transfer to itself.']);
+        expect(walletBalance($wallet))->toBe(10000);
+    });
+
+    it('returns 422 for a transfer to the same wallet written in a different letter case', function () {
+        $wallet = Wallet::factory()->withBalance(10000)->create();
+
+        $response = $this->postJson('/transfers', [...transferPayload($wallet, $wallet), 'destinationWalletId' => Str::upper($wallet->id)]);
 
         $response->assertUnprocessable()->assertJsonValidationErrors(['destinationWalletId' => 'A wallet cannot transfer to itself.']);
         expect(walletBalance($wallet))->toBe(10000);

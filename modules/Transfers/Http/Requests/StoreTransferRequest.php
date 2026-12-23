@@ -4,6 +4,7 @@ namespace Modules\Transfers\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Modules\Wallets\Models\Wallet;
 
@@ -15,6 +16,21 @@ class StoreTransferRequest extends FormRequest
     public function authorize(): bool
     {
         return true;
+    }
+
+    /**
+     * UUIDs mean the same in any letter case, but the self-transfer and retry
+     * checks compare them as text, so use the lower case that IDs are stored in.
+     */
+    protected function prepareForValidation(): void
+    {
+        foreach (['sourceWalletId', 'destinationWalletId'] as $walletIdField) {
+            $walletId = $this->input($walletIdField);
+
+            if (is_string($walletId)) {
+                $this->merge([$walletIdField => Str::lower($walletId)]);
+            }
+        }
     }
 
     /**
