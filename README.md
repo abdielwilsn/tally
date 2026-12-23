@@ -1,0 +1,451 @@
+# Tally
+
+A wallet and transaction service for NGN wallets. Customers receive external deposits, transfer money between wallets and read their transaction history. Every movement of money is recorded in a double-entry ledger that the database itself protects.
+
+Built with Laravel 13, PHP 8.5 and PostgreSQL. All amounts are whole numbers of **kobo** (₦1 = 100 kobo).
+
+- [Setup](#setup)
+- [Using the API](#using-the-api)
+- [Architecture](#architecture)
+- [Database design](#database-design)
+- [How it stays correct](#how-it-stays-correct)
+- [Reconciliation](#reconciliation)
+- [Performance](#performance)
+- [Security](#security)
+- [Production readiness](#production-readiness)
+- [Architecture decisions](#architecture-decisions)
+- [Known limitations](#known-limitations)
+
+## Setup
+
+**You need** PHP 8.5 with `pdo_pgsql`, Composer 2 and a running PostgreSQL server. It was developed on PostgreSQL 19.
+
+1. Create the application and test databases:
+
+   ```bash
+   createdb tally
+   createdb tally_test
+   ```
+
+2. Create `.env`, then set `DB_USERNAME` and `DB_PASSWORD` for your PostgreSQL server:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Generate a webhook secret and set it as `PAYMENTX_WEBHOOK_SECRET` in `.env`:
+
+   ```bash
+   php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
+   ```
+
+4. Install dependencies, generate the app key and run the migrations:
+
+   ```bash
+   composer setup
+   ```
+
+5. Add demo data. This prints the wallet IDs you need for the examples below:
+
+   ```bash
+   php artisan db:seed
+   ```
+
+### Running it
+
+Run each of these in its own terminal:
+
+| Command | What it does |
+|---|---|
+| `php artisan serve` | The API, on http://localhost:8000 |
+| `php artisan queue:work` | Delivers notifications |
+| `php artisan schedule:work` | Re-queues missed notifications (every minute), finishes interrupted webhooks (every 5 minutes) and reconciles the ledger (daily at 02:00) |
+
+### Tests
+
+```bash
+php artisan test
+```
+
+`composer test` also checks formatting and static types. Tests use the real `tally_test` PostgreSQL database, which is wiped on each run. The concurrency tests start separate PHP processes that compete for the same rows.
+
+### Environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DB_*` | local PostgreSQL | Database connection |
+| `PAYMENTX_WEBHOOK_SECRET` | none | Shared HMAC secret. While it is empty, every webhook is refused |
+| `PAYMENTX_WEBHOOK_MAX_BYTES` | `65536` | Largest webhook body accepted |
+| `NOTIFICATIONS_MAX_ATTEMPTS` | `5` | Attempts before a notification is marked `failed` |
+| `NOTIFICATIONS_BACKOFF_SECONDS` | `60,300,900,3600` | Wait after each failed attempt |
+| `NOTIFICATIONS_LEASE_SECONDS` | `60` | How long a worker owns a notification. Must be longer than the provider's timeout |
+
+## Using the API
+
+Interactive documentation is at `/docs/api` while the app runs locally. The OpenAPI file is [`docs/openapi.json`](docs/openapi.json).
+
+| Method | Endpoint | Success | Main refusals |
+|---|---|---|---|
+| POST | `/customers` | 201 | 409 email already used |
+| POST | `/wallets` | 201 | 422 unknown customer |
+| GET | `/wallets/{id}` | 200 | 404 |
+| GET | `/wallets/{id}/balance` | 200 | 404 |
+| POST | `/transfers` | 201, or 200 for a retry | 409 reference reused with different details, 422 invalid request or insufficient funds |
+| GET | `/transfers/{id}` | 200 | 404 |
+| GET | `/wallets/{id}/transactions` | 200 | 404, 422 invalid filter |
+| POST | `/webhooks/paymentx` | 200 | 401 bad signature, 409 conflicting details, 422 deposit can't be credited |
+| GET | `/up` | 200 | |
+
+Business refusals return a `message` and a stable `code`, such as `insufficient_funds`. Validation errors list the fields that failed.
+
+### Examples
+
+Use two wallet IDs printed by `php artisan db:seed`:
+
+```bash
+export WALLET_A=<Ada's wallet ID>
+export WALLET_B=<Bola's wallet ID>
+```
+
+**Transfer ₦50.** Run it twice: the second call returns the original transfer with status 200, and no more money moves.
+
+```bash
+curl -i -X POST http://localhost:8000/transfers \
+  -H 'Content-Type: application/json' \
+  -d "{\"sourceWalletId\":\"$WALLET_A\",\"destinationWalletId\":\"$WALLET_B\",\"amount\":5000,\"reference\":\"TRF-2026-00001\"}"
+```
+
+**List money out of a wallet.** `type` is the direction (`debit` or `credit`). Other filters are `transactionType`, `from`, `to`, `minAmount`, `maxAmount`, `limit` (up to 100) and `cursor`.
+
+```bash
+curl "http://localhost:8000/wallets/$WALLET_A/transactions?type=debit&limit=20&minAmount=1000"
+```
+
+**Send a signed PaymentX deposit.** Without `--send`, the command prints the signature and a ready-to-run `curl` command instead.
+
+```bash
+php artisan paymentx:sign --wallet=$WALLET_A --amount=25000 --reference=DEP-2026-001 --send
+```
+
+**Simulate a notification outage and recovery.** The next three sends fail, then the provider recovers.
+
+```bash
+php artisan notifications:provider flaky --failures=3
+```
+
+## Architecture
+
+The application is a modular monolith. Each folder in `app/Modules` owns its routes, rules and data access, and dependencies run one way only:
+
+| Module | Responsibility | Depends on |
+|---|---|---|
+| Ledger | Accounts, transactions and entries. The only code that moves money | nothing |
+| Customers | Customer records | nothing |
+| Wallets | Wallets, balances and transaction history | Customers, Ledger |
+| Transfers | Transfer rules and idempotency | Wallets, Ledger, Notifications |
+| Deposits | PaymentX webhooks | Wallets, Ledger, Notifications |
+| Notifications | Outbox, delivery and the simulated provider | reads transactions only |
+| Reconciliation | Read-only consistency checks | reads all tables through SQL |
+
+[`tests/Unit/ArchitectureTest.php`](tests/Unit/ArchitectureTest.php) enforces these boundaries. For example, the build fails if anything other than Transfers, Deposits or the ledger itself uses `LedgerPoster`.
+
+## Database design
+
+A **wallet** says who owns the money. The **ledger** says what happened to it.
+
+```mermaid
+erDiagram
+    customers ||--o{ wallets : owns
+    wallets |o--o| ledger_accounts : "has its balance in"
+    ledger_accounts ||--o{ ledger_entries : "is changed by"
+    transactions ||--|{ ledger_entries : "is made of"
+    wallets ||--o{ transfers : "is source of"
+    wallets ||--o{ transfers : "is destination of"
+    transactions ||--o| transfers : "is detailed by"
+    wallets ||--o{ notifications : "is notified by"
+    transactions ||--o{ notifications : triggers
+    wallets ||--o{ deposits : receives
+    transactions ||--o| deposits : "is detailed by"
+    deposits |o--o{ webhook_events : "is reported by"
+
+    customers {
+        uuid id PK
+        varchar name
+        varchar email UK "unique ignoring case"
+    }
+    wallets {
+        uuid id PK
+        uuid customer_id FK
+        char currency "always NGN"
+    }
+    ledger_accounts {
+        uuid id PK
+        varchar kind "customer_wallet or system"
+        uuid wallet_id FK, UK "empty for system accounts"
+        varchar system_code UK "empty for wallets"
+        bigint balance "kobo, never negative for a wallet"
+    }
+    transactions {
+        uuid id PK
+        varchar type "transfer, deposit or opening_balance"
+        bigint amount "kobo, above zero"
+        varchar correlation_id
+        timestamptz created_at
+    }
+    ledger_entries {
+        bigint id PK
+        uuid transaction_id FK
+        uuid ledger_account_id FK
+        varchar direction "debit or credit"
+        bigint amount "kobo, above zero"
+        bigint balance_after
+        timestamptz created_at
+    }
+    transfers {
+        uuid transaction_id PK, FK
+        uuid source_wallet_id FK
+        uuid destination_wallet_id FK
+        varchar reference "unique per source wallet"
+        char request_hash "detects a changed retry"
+    }
+    deposits {
+        uuid transaction_id PK, FK
+        varchar provider
+        varchar provider_reference "unique per provider"
+        uuid wallet_id FK
+        bigint amount
+    }
+    webhook_events {
+        uuid id PK
+        varchar provider
+        varchar event_id "unique per provider"
+        jsonb payload
+        varchar status "received, processed, duplicate, rejected or ignored"
+        varchar outcome_reason
+        uuid deposit_transaction_id FK "empty unless a deposit matched"
+        int delivery_count
+    }
+    notifications {
+        uuid id PK "also the provider's idempotency key"
+        uuid transaction_id FK
+        uuid wallet_id FK
+        varchar direction "debit or credit"
+        varchar status "pending, delivered or failed"
+        int attempts
+        timestamptz next_attempt_at
+    }
+```
+
+The diagram leaves out some timestamps and minor columns; the [migrations](database/migrations) are the full definition. Three kinds of table are not shown because nothing links to them: Laravel's queue (`jobs`, `failed_jobs`), its cache, and `simulated_provider_receipts`, which stands in for the notification provider's own storage.
+
+### How money is recorded
+
+Each transaction debits one account and credits another by the same amount. An account's balance is its credits minus its debits.
+
+| Event | Debit | Credit |
+|---|---|---|
+| A sends money to B | Wallet A | Wallet B |
+| PaymentX deposit to A | `paymentx_clearing` | Wallet A |
+| Opening balance (demo and test data) | `opening_balance` | Wallet A |
+
+`paymentx_clearing` and `opening_balance` are system accounts, and they are allowed to go negative. A clearing balance of −25,000 means PaymentX owes us 25,000 kobo. Because each debit has a matching credit, **all balances always add up to zero**.
+
+### Rules the database enforces
+
+The diagram can't show these. They hold even if application code has a bug or someone runs SQL by hand.
+
+| Rule | How |
+|---|---|
+| Wallet balances never go negative | Check constraint on `ledger_accounts` |
+| Debits equal credits, and both equal the transaction amount | Trigger that runs at commit |
+| Transactions, entries, transfers and deposits can't be changed or deleted | Append-only triggers |
+| Customers, wallets, accounts, webhook events and notifications can't be deleted | Triggers, and `ON DELETE RESTRICT` on every foreign key |
+| A new account starts at zero, and only its balance can change | Triggers |
+| A transfer reference is used once per source wallet | Unique constraint |
+| A PaymentX deposit is credited once | Unique constraint on provider and reference |
+| A wallet can't transfer to itself, amounts are above zero, currency is NGN | Check constraints |
+
+## How it stays correct
+
+### Transfers
+
+[`InitiateTransfer`](app/Modules/Transfers/Actions/InitiateTransfer.php) does everything in one database transaction:
+
+1. **Lock both ledger accounts**, always in ID order. Transfers from A to B and from B to A then queue behind each other instead of deadlocking.
+2. **Look for an earlier transfer** with the same source wallet and reference. If the details match, return it. If they differ, refuse with a 409.
+3. **Check funds** against the locked balance.
+4. **Write everything**: the transaction, both entries, both balances, the transfer and the notifications.
+
+| Scenario | What happens |
+|---|---|
+| Timeout, then a retry | The original transfer is returned |
+| Two transfers of 7,000 from a wallet with 10,000 | The second waits, sees 3,000 and is refused |
+| Identical requests at the same moment | The second waits, then returns the first one's transfer |
+| Crash between debit and credit | PostgreSQL rolls everything back |
+
+A transfer refused for insufficient funds is not stored, so the same reference can be retried once the wallet is funded.
+
+### Webhooks
+
+[`ReceivePaymentXEvent`](app/Modules/Deposits/Actions/ReceivePaymentXEvent.php) works in two steps:
+
+1. **Record the event** and commit it, so a crash later still leaves a trace.
+2. **Decide it once**, in a second transaction that locks the event and credits the wallet. Either both the credit and the outcome are saved, or neither is.
+
+If the app crashes between the steps, the event stays `received`. PaymentX's next delivery finishes it, or `paymentx:reprocess-stuck` does. A different event ID for a deposit that was already credited is marked `duplicate`. The same reference with a different amount or wallet is `rejected`.
+
+### Notifications
+
+Notifications are written to an outbox table in the same transaction as the money, so they exist exactly when the transaction does. Workers deliver them afterwards, and a provider outage never affects a transfer or deposit.
+
+**Delivery is at least once.** Each notification has a permanent ID that the provider uses to ignore repeats.
+
+| Failure | What happens |
+|---|---|
+| The job can't be queued after commit | The scheduler finds the pending row and queues it |
+| A worker crashes before sending | Its lease expires and another worker sends it |
+| The provider accepts, then the worker crashes | It is sent again with the same ID, and the provider ignores the repeat |
+| Several workers pick the same job | One atomic update lets only one of them claim it |
+| It keeps failing | After the maximum attempts it is marked `failed` and logged. `notifications:retry-failed` tries again |
+
+**What remains:** a real provider that ignores our ID could send a message twice. If the scheduler is not running, retries and missed notifications wait until it is.
+
+## Reconciliation
+
+```bash
+php artisan ledger:reconcile
+```
+
+This read-only command recalculates each balance from its entries and compares it with the stored one. It also looks for:
+
+- transactions without a matching debit and credit
+- broken running balances
+- transfers or deposits that are missing, or disagree with the ledger
+- totals that don't add up across the whole ledger
+
+It reports opening balances, deposits and transfers separately, and exits with code 1 if anything is wrong. Add `--format=json` for a machine-readable report. It never changes data: a person should find the cause before any money moves.
+
+To see it catch problems, corrupt some demo data on purpose, then run it again. **This can't be undone**, because financial rows can't be deleted. `php artisan migrate:fresh --seed` wipes the database and starts over.
+
+```bash
+php artisan db:seed --class=ReconciliationDiscrepancySeeder
+```
+
+## Performance
+
+`php artisan perf:seed-history` generates 100,000 consistent transactions, and `php artisan perf:explain-history` measures the history query. Use a separate database, as described in [`docs/performance.md`](docs/performance.md).
+
+- **Problem:** for a typical wallet, PostgreSQL read through other wallets' entries to find the newest page.
+- **Fix:** an index on `ledger_entries (ledger_account_id, id)`.
+- **Result:** a typical wallet's first page went from 0.857 ms to 0.022 ms, and from 476 to 108 blocks read.
+- **Not fixed:** filtering a very busy wallet by an old date range or by transaction type. The write-up explains why and what would help.
+
+## Security
+
+- **Webhooks:** the HMAC-SHA256 signature is checked against the raw body in constant time, before anything else reads the request.
+- **Amounts:** only positive JSON integers are accepted. `"5000"`, `50.5` and `5000.0` are refused.
+- **SQL injection:** values from requests are always passed as bound parameters.
+- **Secrets:** they come from environment variables, and `.env` is not committed.
+- **Logs:** rejected webhooks are logged without the body or signature.
+- **Errors:** set `APP_DEBUG=false` outside local development. With it on, error responses include SQL and stack traces.
+
+**Authorisation is not implemented.** The assessment places customer endpoints behind a trusted authentication layer. In production, that layer would supply the customer's identity, and each request would be checked before its action runs:
+
+- **Reading a wallet, balance or history:** `wallets.customer_id` must match the customer.
+- **Making a transfer:** the customer must own the source wallet. The destination can belong to anyone.
+- **Reading a transfer:** the customer must own one of its two wallets.
+
+A failed check should return 404, so that callers can't discover which wallets exist.
+
+## Production readiness
+
+These are plans. None of them has been load-tested.
+
+**Reaching 1,000 transactions per second**
+1. Load-test first to find the real limit.
+2. Remove the known bottleneck: every deposit locks the single `paymentx_clearing` row, so deposits run one at a time. Splitting it into several accounts, or calculating its balance from entries, fixes that. Very busy wallets have the same limit.
+3. Move the queue and cache from PostgreSQL to Redis. The outbox stays in PostgreSQL.
+4. Serve transaction history from a read replica. Balance checks for transfers stay on the primary.
+5. Partition `ledger_entries` when its size becomes a problem.
+
+**Several app and worker instances.** The app keeps no state in memory, and correctness comes from database locks, so instances can be added freely. Run one scheduler, or add `onOneServer()` to its tasks.
+
+**Connection exhaustion.** Put PgBouncer in transaction mode in front of PostgreSQL, cap the number of PHP processes, and set `lock_timeout` and `statement_timeout` so that stuck requests fail quickly. Clients can safely retry with the same reference.
+
+**Schema changes.** Add first, deploy code that works with both versions, and remove later. Build indexes with `CONCURRENTLY`, and add constraints as `NOT VALID` before validating them. Laravel's destructive commands are already blocked in production.
+
+**Recovery.** An app crash needs no repair: open transactions roll back, and the scheduler picks up unfinished webhooks and notifications. For the database, use a synchronous standby and continuous WAL backups with tested restores. After any restore, run `ledger:reconcile` and compare deposits with PaymentX's records.
+
+**Investigating a discrepancy.** Start from the reconciliation report, then replay the account's entries in ID order to find where `balance_after` first goes wrong. Follow the transaction to its transfer or webhook event. Correct it with a new balancing transaction, never by editing a row.
+
+**Securing it.** Run the app as a database role that doesn't own the tables, so that it can't disable the triggers. Use TLS, keep secrets in a secret manager, rotate the webhook secret and add rate limits.
+
+**Metrics and alerts**
+
+| Watch | Alert when |
+|---|---|
+| Reconciliation result | Any discrepancy, or the daily run did not happen |
+| Webhook events in `received` | Any is older than 10 minutes |
+| Webhook rejections and bad signatures | Sudden rise |
+| Failed notifications, and age of the oldest pending one | Any failed, or pending for over 15 minutes |
+| Transfer error rate and p99 latency | Above the agreed target |
+| Lock waits, deadlocks and connections in use | Any deadlock, or connections above 80% |
+| Replication lag and backup age | Above the recovery target |
+
+## Architecture decisions
+
+### 1. Store the balance alongside the ledger
+
+- **Problem:** transfers need a balance that is fast to read and safe to check under concurrency.
+- **Alternatives:** add up the entries on every read. Nothing can drift, but it slows down as history grows and still needs something to lock.
+- **Decision:** keep a balance on `ledger_accounts`, updated in the same transaction as the entries.
+- **Why:** that one row is what we read, what we lock, and what the non-negative constraint protects.
+- **Trade-off:** the stored balance could drift from the entries if someone changes it by hand. Reconciliation detects this, but the database doesn't prevent it.
+
+### 2. One table for debits and credits
+
+- **Problem:** each transfer needs a debit record and a credit record.
+- **Alternatives:** separate `debits` and `credits` tables.
+- **Decision:** one `ledger_entries` table with a `direction` column.
+- **Why:** they are the same kind of record in opposite directions. One table gives each account a single ordered history, and lets a unique constraint stop an account being both debited and credited in one transaction.
+- **Trade-off:** every query must take `direction` into account when adding up amounts.
+
+### 3. Lock rows in a fixed order
+
+- **Problem:** simultaneous transfers must not overspend or deadlock.
+- **Alternatives:** serializable isolation, or version numbers with retries. Both make callers retry when a wallet is busy.
+- **Decision:** `SELECT … FOR UPDATE` on both accounts, in ID order.
+- **Why:** requests wait briefly instead of failing, and the behaviour is easy to explain and test.
+- **Trade-off:** transfers on the same wallet run one at a time, which limits very busy wallets.
+
+### 4. Keep the notification outbox in PostgreSQL
+
+- **Problem:** a committed transaction must never lose its notifications.
+- **Alternatives:** publish straight to Redis or RabbitMQ. A crash between the commit and the publish would lose the message.
+- **Decision:** write notifications in the same transaction, then deliver them from a queue.
+- **Why:** the notification and the money are saved together, with no extra infrastructure to run.
+- **Trade-off:** more database writes, and delivery can happen more than once.
+
+## Known limitations
+
+**Not finished, in the order I would fix them**
+
+1. **The health check doesn't test the database.** `/up` returns 200 even when PostgreSQL is down.
+2. **Correlation IDs are never set.** The columns exist and the code reads the value, but no middleware creates one, so they are always empty.
+3. **Logs are not structured.** They use Laravel's text format instead of JSON.
+4. **CI fails.** The GitHub Actions workflow has no PostgreSQL service, so its migrations can't connect.
+5. **Some webhook conflicts are only in the logs.** A rejected event doesn't store which deposit it conflicted with. An event ID reused with different data is refused, but that attempt is not saved.
+
+**Known weaknesses**
+
+- Deposits run one at a time because they share one clearing account.
+- There is no reversal or refund. Correcting a mistake needs a new transaction type.
+- A rejected event is final. If its wallet is created later, PaymentX must send a new event ID.
+- There is no rate limiting, and only webhooks have their own size limit.
+- Timestamps are stored to the second. Ordering uses entry IDs, so it is not affected.
+
+**Assumptions**
+
+- IDs are UUIDs. Values like `wallet-001` in the assessment are treated as examples.
+- `type` in the history filter means `debit` or `credit`, as in the assessment's example. The kind of transaction is `transactionType`.
+- Opening balances exist only for demo data, tests and migrating from another system. Wallets created through the API start at zero.
