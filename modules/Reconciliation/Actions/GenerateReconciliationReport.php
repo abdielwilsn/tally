@@ -18,7 +18,8 @@ use stdClass;
  *     running balance on every entry, and whole-ledger invariants;
  *   - record checks: every transaction against its ledger entries, and
  *     against the business record its type requires (opening balance,
- *     PaymentX deposit or internal transfer).
+ *     PaymentX deposit or internal transfer), and every deposit against
+ *     what PaymentX sent.
  *
  * All checks run in one REPEATABLE READ, READ ONLY transaction: they see a
  * single consistent snapshot, so a transfer committing mid-report cannot
@@ -308,6 +309,38 @@ class GenerateReconciliationReport
                 WHERE NOT EXISTS (
                     SELECT 1 FROM webhook_events w WHERE w.deposit_transaction_id = d.transaction_id AND w.status = 'processed'
                 )
+                SQL],
+            'deposit_event_mismatch' => ['Deposits that differ from the PaymentX event that credited them', <<<'SQL'
+                SELECT d.transaction_id, d.wallet_id,
+                       concat_ws('; ',
+                           CASE WHEN sent.reference IS DISTINCT FROM d.provider_reference
+                                THEN 'PaymentX sent reference ' || coalesce(sent.reference, 'nothing') || ', we recorded ' || d.provider_reference END,
+                           CASE WHEN sent.wallet_id IS DISTINCT FROM d.wallet_id::text
+                                THEN 'PaymentX sent wallet ' || coalesce(sent.wallet_id, 'nothing') || ', we recorded ' || d.wallet_id END,
+                           CASE WHEN sent.amount IS DISTINCT FROM d.amount::text
+                                THEN 'PaymentX sent amount ' || coalesce(sent.amount, 'nothing') || ', we recorded ' || d.amount END,
+                           CASE WHEN sent.currency IS DISTINCT FROM d.currency::text
+                                THEN 'PaymentX sent currency ' || coalesce(sent.currency, 'nothing') || ', we recorded ' || d.currency END) AS detail
+                FROM deposits d
+                JOIN webhook_events w ON w.deposit_transaction_id = d.transaction_id AND w.status = 'processed'
+                CROSS JOIN LATERAL (
+                    SELECT w.payload #>> '{data,reference}' AS reference,
+                           lower(w.payload #>> '{data,walletId}') AS wallet_id,
+                           w.payload #>> '{data,amount}' AS amount,
+                           w.payload #>> '{data,currency}' AS currency
+                ) sent
+                WHERE sent.reference IS DISTINCT FROM d.provider_reference
+                   OR sent.wallet_id IS DISTINCT FROM d.wallet_id::text
+                   OR sent.amount IS DISTINCT FROM d.amount::text
+                   OR sent.currency IS DISTINCT FROM d.currency::text
+                SQL],
+            // Redelivery and paymentx:reprocess-stuck finish an interrupted event within minutes, so an older one needs a person.
+            'event_never_processed' => ['PaymentX events received over 10 minutes ago and never processed, so any deposit in them is not credited', <<<'SQL'
+                SELECT NULL::uuid AS transaction_id, NULL::uuid AS wallet_id,
+                       format('event %s (%s) has waited since %s', w.event_id, w.event_type,
+                              to_char(w.received_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) AS detail
+                FROM webhook_events w
+                WHERE w.status = 'received' AND w.received_at < now() - interval '10 minutes'
                 SQL],
             'transfer_record_missing' => ['Transfer transactions with no transfers record', <<<SQL
                 WITH {$debitAndCreditAccountsSql}

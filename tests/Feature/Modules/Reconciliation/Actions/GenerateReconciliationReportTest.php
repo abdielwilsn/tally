@@ -186,6 +186,54 @@ it('reports a deposit record that disagrees with its ledger entries', function (
         ->and(issue(reconcile(), 'deposit_without_processed_event')['count'])->toBe(1);
 });
 
+it('reports a deposit that differs from what PaymentX sent', function (array $sentDetails, string $detail) {
+    ['destination' => $credited] = consistentLedger();
+    // The deposit and the ledger agree with each other, so only PaymentX's own message shows the mistake.
+    DB::table('webhook_events')->where('event_id', 'evt-1')->update(['payload' => json_encode(['data' => [
+        'reference' => 'DEP-1', 'walletId' => $credited->id, 'amount' => 25000, 'currency' => 'NGN', ...$sentDetails,
+    ]])]);
+
+    $report = reconcile();
+
+    expect(issue($report, 'deposit_event_mismatch')['examples'])->toHaveCount(1)
+        ->and(issue($report, 'deposit_event_mismatch')['examples'][0]['walletId'])->toBe($credited->id)
+        ->and(issue($report, 'deposit_event_mismatch')['examples'][0]['detail'])->toBe(str_replace('{credited}', $credited->id, $detail))
+        ->and($report->discrepancyCount())->toBe(1);
+})->with([
+    'another amount' => [['amount' => 26000], 'PaymentX sent amount 26000, we recorded 25000'],
+    'another wallet' => [['walletId' => '019b4b8e-0000-7000-8000-000000000000'], 'PaymentX sent wallet 019b4b8e-0000-7000-8000-000000000000, we recorded {credited}'],
+    'another reference' => [['reference' => 'DEP-2'], 'PaymentX sent reference DEP-2, we recorded DEP-1'],
+    'another currency' => [['currency' => 'USD'], 'PaymentX sent currency USD, we recorded NGN'],
+    'no amount' => [['amount' => null], 'PaymentX sent amount nothing, we recorded 25000'],
+]);
+
+it('accepts a deposit whose wallet ID PaymentX sent in capitals', function () {
+    $wallet = Wallet::factory()->create();
+    app(ReceivePaymentXEvent::class)->handle([
+        'eventId' => 'evt-1',
+        'eventType' => 'deposit.success',
+        'data' => ['reference' => 'DEP-1', 'walletId' => Str::upper($wallet->id), 'amount' => 25000, 'currency' => 'NGN', 'status' => 'successful'],
+    ]);
+
+    expect(DB::table('deposits')->count())->toBe(1)
+        ->and(reconcile()->isConsistent())->toBeTrue();
+});
+
+it('reports a PaymentX event left unprocessed, but not one that has just arrived', function () {
+    $this->freezeTime();
+    foreach (['evt-stuck' => 11, 'evt-recent' => 9] as $eventId => $minutesAgo) {
+        DB::table('webhook_events')->insert([
+            'id' => (string) Str::uuid7(), 'provider' => 'paymentx', 'event_id' => $eventId, 'event_type' => 'deposit.success',
+            'payload' => '{}', 'payload_hash' => str_repeat('0', 64), 'status' => 'received', 'received_at' => now()->subMinutes($minutesAgo), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    $unprocessed = issue(reconcile(), 'event_never_processed');
+
+    expect($unprocessed['count'])->toBe(1)
+        ->and($unprocessed['examples'][0]['detail'])->toBe('event evt-stuck (deposit.success) has waited since '.now()->subMinutes(11)->utc()->format('Y-m-d\TH:i:s\Z'));
+});
+
 it('reports a transfer in the ledger with no transfer record', function () {
     $source = Wallet::factory()->withBalance(10000)->create();
     $destination = Wallet::factory()->create();
