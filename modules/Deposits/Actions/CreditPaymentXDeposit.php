@@ -19,6 +19,12 @@ class CreditPaymentXDeposit implements PaymentXEventHandler
 {
     private const string PROVIDER = 'paymentx';
 
+    /**
+     * ₦1 trillion in kobo. Far above any real deposit, and low enough that a
+     * mistaken amount cannot push a balance past what a bigint column can hold.
+     */
+    private const int MAX_DEPOSIT_AMOUNT = 100_000_000_000_000;
+
     public function __construct(
         private LedgerPoster $ledgerPoster,
         private RecordTransactionNotifications $recordTransactionNotifications,
@@ -38,7 +44,7 @@ class CreditPaymentXDeposit implements PaymentXEventHandler
         $depositValidator = Validator::make($eventData, [
             'reference' => ['required', 'string', 'max:100', 'regex:/\A[A-Za-z0-9][A-Za-z0-9._:\-]*\z/'],
             'walletId' => ['required', 'string', 'uuid'],
-            'amount' => ['required', 'integer:strict', 'min:1'],
+            'amount' => ['required', 'integer:strict', 'min:1', 'max:'.self::MAX_DEPOSIT_AMOUNT],
             'currency' => ['required', 'string'],
             'status' => ['required', 'string'],
         ]);
@@ -92,7 +98,7 @@ class CreditPaymentXDeposit implements PaymentXEventHandler
 
             return $isSameDeposit
                 ? WebhookEventOutcome::duplicateOf($existingDeposit->transaction_id)
-                : $this->rejectDeposit($eventId, WebhookOutcomeReason::ConflictingDepositDetails, ['deposit_transaction_id' => $existingDeposit->transaction_id]);
+                : $this->rejectDeposit($eventId, WebhookOutcomeReason::ConflictingDepositDetails, conflictingDepositTransactionId: $existingDeposit->transaction_id);
         }
 
         $ledgerTransaction = $this->ledgerPoster->postTransaction(
@@ -119,14 +125,15 @@ class CreditPaymentXDeposit implements PaymentXEventHandler
     /**
      * @param  array<string, mixed>  $logContext
      */
-    private function rejectDeposit(string $eventId, WebhookOutcomeReason $rejectionReason, array $logContext = []): WebhookEventOutcome
+    private function rejectDeposit(string $eventId, WebhookOutcomeReason $rejectionReason, array $logContext = [], ?string $conflictingDepositTransactionId = null): WebhookEventOutcome
     {
         Log::warning('Rejected PaymentX deposit event.', [
             'event_id' => $eventId,
             'reason' => $rejectionReason->value,
+            'conflicting_deposit_transaction_id' => $conflictingDepositTransactionId,
             ...$logContext,
         ]);
 
-        return WebhookEventOutcome::rejected($rejectionReason);
+        return WebhookEventOutcome::rejected($rejectionReason, $conflictingDepositTransactionId);
     }
 }

@@ -105,7 +105,7 @@ Every response has an `X-Correlation-ID` header. Send your own to have it used i
 
 | Endpoint | Fields |
 |---|---|
-| POST `/customers` | `name` (up to 200 characters), `email` |
+| POST `/customers` | `name` (up to 200 characters), `email`. Neither may contain control characters |
 | POST `/wallets` | `customerId` |
 | POST `/transfers` | `sourceWalletId`, `destinationWalletId`, `amount` (a whole number, at least 1), `reference` (up to 100 letters, digits, `.`, `_`, `:` or `-`; unique per source wallet) |
 | GET `/wallets/{id}/transactions` | All optional: `type` (`debit` or `credit`), `transactionType` (`transfer`, `deposit` or `opening_balance`), `from` and `to` (a date, or a date and time with an offset), `minAmount`, `maxAmount`, `limit` (1 to 100, default 20), `cursor` |
@@ -320,7 +320,7 @@ A transfer refused for insufficient funds is not stored, so the same reference c
 
 The Webhooks module never calls Deposits. A new event type needs a class that implements [`PaymentXEventHandler`](modules/Webhooks/Handling/PaymentXEventHandler.php), tagged in its module's service provider. An event type without a handler is recorded as `ignored`.
 
-If the app crashes between the steps, the event stays `received`. PaymentX's next delivery finishes it, or `paymentx:reprocess-stuck` does. A different event ID for a deposit that was already credited is marked `duplicate`. The same reference with a different amount or wallet is `rejected`.
+If the app crashes between the steps, the event stays `received`. PaymentX's next delivery finishes it, or `paymentx:reprocess-stuck` does. A different event ID for a deposit that was already credited is marked `duplicate`. The same reference with a different amount or wallet is `rejected`, and the event links to the deposit it conflicts with.
 
 ### Notifications
 
@@ -371,7 +371,7 @@ php artisan db:seed --class=ReconciliationDiscrepancySeeder
 ## Security
 
 - **Webhooks:** the HMAC-SHA256 signature is checked against the raw body in constant time, before anything else reads the request.
-- **Amounts:** only positive JSON integers are accepted. `"5000"`, `50.5` and `5000.0` are refused.
+- **Amounts:** only positive JSON integers are accepted. `"5000"`, `50.5` and `5000.0` are refused, and so is a deposit above ₦1 trillion.
 - **Request limits:** bodies over 64 KB are refused before anything parses them, and history pages hold at most 100 entries.
 - **SQL injection:** values from requests are always passed as bound parameters.
 - **Secrets:** they come from environment variables, and `.env` is not committed.
@@ -491,7 +491,7 @@ These are plans. None of them has been load-tested.
 **Not finished, in the order I would fix them**
 
 1. **There is no Docker Compose file.** Setup needs PHP and PostgreSQL installed.
-2. **Some webhook conflicts are only in the logs.** A rejected event doesn't store which deposit it conflicted with. An event ID reused with different data is refused, but that attempt is not saved.
+2. **A reused webhook event ID is only in the logs.** If it arrives with different data it is refused with a 409, but the second payload is not saved.
 3. **Deposits finished by `paymentx:reprocess-stuck` have no correlation ID of their own.** The webhook event that links to them has it.
 
 **Known weaknesses**
@@ -506,4 +506,5 @@ These are plans. None of them has been load-tested.
 
 - IDs are UUIDs. Values like `wallet-001` in the assessment are treated as examples.
 - `type` in the history filter means `debit` or `credit`, as in the assessment's example. The kind of transaction is `transactionType`.
+- No single deposit is above ₦1 trillion. The limit stops one mistaken amount from overflowing a balance.
 - Opening balances exist only for demo data, tests and migrating from another system. Wallets created through the API start at zero.

@@ -18,6 +18,9 @@ class ListWalletTransactionsRequest extends FormRequest
 
     public const int MAX_LIMIT = 100;
 
+    /** Earlier dates cannot match anything, and PostgreSQL has no year zero. */
+    private const int EARLIEST_YEAR = 1970;
+
     /**
      * A calendar date, or an ISO 8601 date-time with an offset ("Z" or
      * "+01:00") and optional milliseconds (as JavaScript's toISOString()
@@ -71,6 +74,12 @@ class ListWalletTransactionsRequest extends FormRequest
 
                 $from = $this->parseDateBoundary('from', endOfDay: false);
                 $to = $this->parseDateBoundary('to', endOfDay: true);
+
+                foreach (['from' => $from, 'to' => $to] as $fieldName => $dateBoundary) {
+                    if ($dateBoundary !== null && $dateBoundary->year < self::EARLIEST_YEAR) {
+                        $validator->errors()->add($fieldName, "The {$fieldName} date must be in ".self::EARLIEST_YEAR.' or later.');
+                    }
+                }
 
                 if ($from !== null && $to !== null && $to->lessThan($from)) {
                     $validator->errors()->add('to', 'The to date must not be before the from date.');

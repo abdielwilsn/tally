@@ -56,3 +56,24 @@ it('returns 422 when the name is longer than 200 characters', function () {
         'name' => 'The name field must not be greater than 200 characters.',
     ]);
 });
+
+it('returns 422 for text the database would cut short or cannot store', function (array $changedFields, string $field, string $message) {
+    $response = $this->postJson('/customers', ['name' => 'Ada Obi', 'email' => 'ada@example.test', ...$changedFields]);
+
+    $response->assertUnprocessable()->assertOnlyJsonValidationErrors([$field => $message]);
+    $this->assertDatabaseCount('customers', 0);
+})->with([
+    'NUL in the name' => [['name' => "Ada\0Obi"], 'name', 'The name may not contain control characters.'],
+    'line break in the name' => [['name' => "Ada\nObi"], 'name', 'The name may not contain control characters.'],
+    'NUL in the email' => [['email' => "ada\0b@example.test"], 'email', 'The email may not contain control characters.'],
+]);
+
+it('returns 422 for a name that is not valid UTF-8', function () {
+    $response = $this->post('/customers', ['name' => "\xff\xfe", 'email' => 'ada@example.test']);
+
+    $response->assertUnprocessable()->assertOnlyJsonValidationErrors('name');
+});
+
+it('accepts names in any script', function (string $name) {
+    $this->postJson('/customers', ['name' => $name, 'email' => 'ada@example.test'])->assertCreated()->assertJsonPath('data.name', $name);
+})->with(['Adébáyọ̀ Ọlá', "Chimamanda N'Dour-Smith", '山田太郎']);

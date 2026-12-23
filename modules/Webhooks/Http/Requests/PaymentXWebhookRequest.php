@@ -4,6 +4,7 @@ namespace Modules\Webhooks\Http\Requests;
 
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 /**
  * Validates only the envelope needed to record the event. The deposit
@@ -47,7 +48,46 @@ class PaymentXWebhookRequest extends FormRequest
     }
 
     /**
-     * The complete event exactly as PaymentX sent it.
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                if (! $this->isPayloadStorable()) {
+                    $validator->errors()->add('data', 'The event contains a value that cannot be stored.');
+                }
+            },
+        ];
+    }
+
+    /**
+     * Validate the signed JSON body itself, because that is what gets recorded.
+     *
+     * @return array<string, mixed>
+     */
+    public function validationData(): array
+    {
+        return $this->json()->all();
+    }
+
+    /**
+     * PostgreSQL cannot store a NUL character in JSON, and JSON cannot express the
+     * infinity that PHP reads from a number like 1e999. Without this check such an
+     * event would fail with a 500 every time PaymentX sent it again.
+     */
+    private function isPayloadStorable(): bool
+    {
+        $payloadJson = json_encode($this->validationData());
+
+        // json_encode writes a NUL as \u0000. An escaped backslash before "u0000" is ordinary text.
+        return $payloadJson !== false
+            && preg_match('/(?<!\\\\)(?:\\\\\\\\)*\\\\u0000/', $payloadJson) === 0;
+    }
+
+    /**
+     * The complete event PaymentX sent, including fields we don't use. Laravel has
+     * already trimmed whitespace around its text values.
      *
      * @return array{eventId: string, eventType: string, data: array<string, mixed>}
      */

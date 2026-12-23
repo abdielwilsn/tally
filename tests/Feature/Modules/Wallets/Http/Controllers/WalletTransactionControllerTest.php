@@ -178,6 +178,8 @@ it('rejects invalid filters', function (array $query, string $field) {
     'unknown type' => [['type' => 'outgoing'], 'type'],
     'unknown transaction type' => [['transactionType' => 'refund'], 'transactionType'],
     'relative date' => [['from' => 'yesterday'], 'from'],
+    'date in year zero' => [['from' => '0000-01-01'], 'from'],
+    'date before 1970' => [['to' => '1969-12-31'], 'to'],
     'impossible date' => [['from' => '2026-13-01'], 'from'],
     'date-time without an offset' => [['from' => '2026-12-01T10:00:00'], 'from'],
     'to before from' => [['from' => '2026-12-10', 'to' => '2026-12-09'], 'to'],

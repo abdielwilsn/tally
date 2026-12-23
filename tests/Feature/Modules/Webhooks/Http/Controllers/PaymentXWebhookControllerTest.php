@@ -105,7 +105,7 @@ it('does not credit again for a different event ID referencing the same deposit'
 it('returns 409 and credits nothing when a processed reference arrives with conflicting details', function (string $change) {
     $wallet = Wallet::factory()->create();
     $otherWallet = Wallet::factory()->create();
-    $this->sendPaymentXWebhook($this->paymentXEvent($wallet->id, eventId: 'evt-001'))->assertOk();
+    $creditedDepositId = $this->sendPaymentXWebhook($this->paymentXEvent($wallet->id, eventId: 'evt-001'))->assertOk()->json('data.depositTransactionId');
 
     $conflicting = match ($change) {
         'amount' => $this->paymentXEvent($wallet->id, ['amount' => 90000], eventId: 'evt-002'),
@@ -116,7 +116,8 @@ it('returns 409 and credits nothing when a processed reference arrives with conf
     $response->assertConflict()
         ->assertJsonPath('data.status', 'rejected')
         ->assertJsonPath('data.reason', 'conflicting_deposit_details')
-        ->assertJsonPath('data.depositTransactionId', null);
+        ->assertJsonPath('data.depositTransactionId', $creditedDepositId);
+    $this->assertDatabaseHas('webhook_events', ['event_id' => 'evt-002', 'status' => 'rejected', 'deposit_transaction_id' => $creditedDepositId]);
     expect(depositWalletBalance($wallet))->toBe(25000)
         ->and(depositWalletBalance($otherWallet))->toBe(0)
         ->and(Deposit::query()->count())->toBe(1);
@@ -183,7 +184,35 @@ it('returns 422 without recording anything for a signed body that is not an even
     'no event id' => '{"eventType":"deposit.success","data":{}}',
     'no data' => '{"eventId":"evt-001","eventType":"deposit.success"}',
     'not json' => 'eventId=evt-001',
+    'NUL in the event type' => '{"eventId":"evt-001","eventType":"a\\u0000b","data":{"amount":1}}',
+    'NUL in a value' => '{"eventId":"evt-001","eventType":"deposit.success","data":{"reference":"a\\u0000b"}}',
+    'NUL in a key' => '{"eventId":"evt-001","eventType":"deposit.success","data":{"a\\u0000b":1}}',
+    'NUL after an escaped backslash' => '{"eventId":"evt-001","eventType":"deposit.success","data":{"note":"\\\\\\u0000b"}}',
+    'number too large for JSON' => '{"eventId":"evt-001","eventType":"deposit.success","data":{"amount":1e999}}',
 ]);
+
+it('records an event whose text only looks like an escaped NUL', function () {
+    $this->sendPaymentXWebhook('{"eventId":"evt-001","eventType":"other.event","data":{"note":"\\\\u0000"}}')->assertOk();
+
+    expect(WebhookEvent::query()->sole()->payload['data'])->toBe(['note' => '\\u0000']);
+});
+
+it('rejects a deposit too large to be real instead of failing on every delivery', function () {
+    $wallet = Wallet::factory()->create();
+
+    $response = $this->sendPaymentXWebhook($this->paymentXEvent($wallet->id, ['amount' => 100_000_000_000_001]));
+
+    $response->assertUnprocessable()->assertJsonPath('data.status', 'rejected')->assertJsonPath('data.reason', 'invalid_payload');
+    expect(depositWalletBalance($wallet))->toBe(0);
+});
+
+it('credits a deposit of exactly the largest accepted amount', function () {
+    $wallet = Wallet::factory()->create();
+
+    $this->sendPaymentXWebhook($this->paymentXEvent($wallet->id, ['amount' => 100_000_000_000_000]))->assertOk();
+
+    expect(depositWalletBalance($wallet))->toBe(100_000_000_000_000);
+});
 
 it('leaves the event received after a crash mid-processing and credits once on redelivery', function () {
     $wallet = Wallet::factory()->create();

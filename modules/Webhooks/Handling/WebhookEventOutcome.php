@@ -29,9 +29,12 @@ final readonly class WebhookEventOutcome
         return new self(WebhookEventStatus::Duplicate, depositTransactionId: $depositTransactionId);
     }
 
-    public static function rejected(WebhookOutcomeReason $reason): self
+    /**
+     * @param  string|null  $conflictingDepositTransactionId  the earlier deposit this event disagrees with, if that is why
+     */
+    public static function rejected(WebhookOutcomeReason $reason, ?string $conflictingDepositTransactionId = null): self
     {
-        return new self(WebhookEventStatus::Rejected, $reason);
+        return new self(WebhookEventStatus::Rejected, $reason, $conflictingDepositTransactionId);
     }
 
     public static function ignored(WebhookOutcomeReason $reason): self
