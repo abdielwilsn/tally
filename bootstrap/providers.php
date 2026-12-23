@@ -2,6 +2,7 @@
 
 use App\Modules\Customers\CustomersServiceProvider;
 use App\Modules\Deposits\DepositsServiceProvider;
+use App\Modules\Notifications\NotificationsServiceProvider;
 use App\Modules\Transfers\TransfersServiceProvider;
 use App\Modules\Wallets\WalletsServiceProvider;
 use App\Providers\AppServiceProvider;
@@ -12,4 +13,5 @@ return [
     WalletsServiceProvider::class,
     TransfersServiceProvider::class,
     DepositsServiceProvider::class,
+    NotificationsServiceProvider::class,
 ];

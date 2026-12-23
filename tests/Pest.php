@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\ResetsCommittedDatabase;
 use Tests\Support\PaymentXWebhooks;
+use Tests\Support\TransactionNotifications;
 use Tests\TestCase;
 
 /*
@@ -20,7 +21,9 @@ pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
     ->in('Feature');
 
-pest()->use(PaymentXWebhooks::class)->in('Feature/Modules/Deposits');
+pest()->use(PaymentXWebhooks::class)->in('Feature/Modules/Deposits', 'Feature/Modules/Notifications');
+
+pest()->use(TransactionNotifications::class)->in('Feature/Modules/Notifications', 'Concurrency');
 
 // Concurrency tests run work in separate PHP processes, which can only see committed data.
 pest()->extend(TestCase::class)

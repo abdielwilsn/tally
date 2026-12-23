@@ -5,6 +5,7 @@ namespace App\Modules\Transfers\Actions;
 use App\Modules\Ledger\Enums\TransactionType;
 use App\Modules\Ledger\Exceptions\InsufficientFunds;
 use App\Modules\Ledger\LedgerPoster;
+use App\Modules\Notifications\Actions\RecordTransactionNotifications;
 use App\Modules\Transfers\Exceptions\TransferReferenceConflict;
 use App\Modules\Transfers\Models\Transfer;
 use App\Modules\Wallets\Models\Wallet;
@@ -22,7 +23,10 @@ class InitiateTransfer
      */
     private const int ATTEMPTS = 3;
 
-    public function __construct(private LedgerPoster $ledger) {}
+    public function __construct(
+        private LedgerPoster $ledger,
+        private RecordTransactionNotifications $notifications,
+    ) {}
 
     /**
      * Move money between two wallets, idempotently.
@@ -84,6 +88,8 @@ class InitiateTransfer
             'reference' => $reference,
             'request_hash' => $requestHash,
         ]);
+
+        $this->notifications->handle($transaction, debitedWalletId: $sourceWalletId, creditedWalletId: $destinationWalletId);
 
         return new TransferOutcome($transfer->setRelation('transaction', $transaction), wasReplayed: false);
     }

@@ -11,6 +11,7 @@ use App\Modules\Ledger\Enums\SystemAccount;
 use App\Modules\Ledger\Enums\TransactionType;
 use App\Modules\Ledger\LedgerPoster;
 use App\Modules\Ledger\Models\LedgerAccount;
+use App\Modules\Notifications\Actions\RecordTransactionNotifications;
 use App\Modules\Wallets\Models\Wallet;
 use Illuminate\Support\Facades\Context;
 use Illuminate\Support\Facades\DB;
@@ -27,7 +28,10 @@ class ReceivePaymentXEvent
     /** Retries for PostgreSQL deadlock or serialization failures. */
     private const int ATTEMPTS = 3;
 
-    public function __construct(private LedgerPoster $ledger) {}
+    public function __construct(
+        private LedgerPoster $ledger,
+        private RecordTransactionNotifications $notifications,
+    ) {}
 
     /**
      * Record an authenticated PaymentX event, then decide it exactly once.
@@ -210,6 +214,8 @@ class ReceivePaymentXEvent
             'amount' => $deposit['amount'],
             'currency' => $deposit['currency'],
         ]);
+
+        $this->notifications->handle($transaction, creditedWalletId: $wallet->id);
 
         $event->recordOutcome(WebhookEventStatus::Processed, depositTransactionId: $transaction->id);
     }
