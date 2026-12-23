@@ -1,0 +1,95 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Module boundaries
+|--------------------------------------------------------------------------
+|
+| The application is a modular monolith. Modules live in app/Modules and
+| depend on each other in one direction only:
+|
+|   Customers <- Wallets <- Ledger <- Transfers / Deposits -> Notifications
+|                                 <- Reconciliation (read-only)
+|
+| Only the Ledger module may move money: Transfers and Deposits validate
+| their own business rules and then hand off to the Ledger.
+|
+*/
+
+arch('php preset')->preset()->php();
+
+arch('security preset')->preset()->security();
+
+arch('configuration is only read through config()')
+    ->expect('env')
+    ->not->toBeUsed()
+    ->ignoring('config');
+
+arch('lower-level modules never depend on higher-level ones')
+    ->expect([
+        'App\Modules\Customers',
+        'App\Modules\Wallets',
+        'App\Modules\Ledger',
+    ])
+    ->not->toUse([
+        'App\Modules\Transfers',
+        'App\Modules\Deposits',
+        'App\Modules\Notifications',
+        'App\Modules\Reconciliation',
+    ]);
+
+arch('customers know nothing about wallets or the ledger')
+    ->expect('App\Modules\Customers')
+    ->not->toUse(['App\Modules\Wallets', 'App\Modules\Ledger']);
+
+arch('wallets know nothing about the ledger')
+    ->expect('App\Modules\Wallets')
+    ->not->toUse('App\Modules\Ledger');
+
+arch('transfers and deposits are independent of each other')
+    ->expect('App\Modules\Transfers')
+    ->not->toUse('App\Modules\Deposits')
+    ->and('App\Modules\Deposits')
+    ->not->toUse('App\Modules\Transfers');
+
+arch('notifications never touch the ledger or money-moving modules')
+    ->expect('App\Modules\Notifications')
+    ->not->toUse([
+        'App\Modules\Ledger\LedgerPoster',
+        'App\Modules\Transfers',
+        'App\Modules\Deposits',
+    ]);
+
+arch('only transfers and deposits may post to the ledger')
+    ->expect('App\Modules\Ledger\LedgerPoster')
+    ->toOnlyBeUsedIn([
+        'App\Modules\Ledger',
+        'App\Modules\Transfers',
+        'App\Modules\Deposits',
+    ]);
+
+arch('reconciliation is read-only')
+    ->expect('App\Modules\Reconciliation')
+    ->not->toUse([
+        'App\Modules\Ledger\LedgerPoster',
+        'App\Modules\Transfers\Actions',
+        'App\Modules\Deposits\Actions',
+    ]);
+
+arch('a module\'s HTTP layer is private to that module')
+    ->expect('App\Modules\Customers\Http')->toOnlyBeUsedIn('App\Modules\Customers')
+    ->and('App\Modules\Wallets\Http')->toOnlyBeUsedIn('App\Modules\Wallets')
+    ->and('App\Modules\Ledger\Http')->toOnlyBeUsedIn('App\Modules\Ledger')
+    ->and('App\Modules\Transfers\Http')->toOnlyBeUsedIn('App\Modules\Transfers')
+    ->and('App\Modules\Deposits\Http')->toOnlyBeUsedIn('App\Modules\Deposits');
+
+arch('actions do not depend on the HTTP layer')
+    ->expect('App\Modules')
+    ->not->toUse('Illuminate\Http\Request')
+    ->ignoring([
+        'App\Modules\Customers\Http',
+        'App\Modules\Wallets\Http',
+        'App\Modules\Ledger\Http',
+        'App\Modules\Transfers\Http',
+        'App\Modules\Deposits\Http',
+    ]);
