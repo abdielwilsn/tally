@@ -1,0 +1,1071 @@
+{
+    "info": {
+        "name": "Tally",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+        "description": "Every endpoint, in an order that works from top to bottom.\n\nSet `webhookSecret` in the collection variables to the `PAYMENTX_WEBHOOK_SECRET` of the server you are testing. IDs are saved automatically, and deposits are signed automatically.\n\n\"Create a customer\" starts a new run with new references, so send it again to start over."
+    },
+    "variable": [
+        {
+            "key": "baseUrl",
+            "value": "http://127.0.0.1:8000"
+        },
+        {
+            "key": "webhookSecret",
+            "value": ""
+        },
+        {
+            "key": "runId",
+            "value": ""
+        },
+        {
+            "key": "createdCustomerId",
+            "value": ""
+        },
+        {
+            "key": "sourceWalletId",
+            "value": ""
+        },
+        {
+            "key": "destinationWalletId",
+            "value": ""
+        },
+        {
+            "key": "transferId",
+            "value": ""
+        },
+        {
+            "key": "nextCursor",
+            "value": ""
+        }
+    ],
+    "item": [
+        {
+            "name": "1. Set up",
+            "item": [
+                {
+                    "name": "Health",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The database is available', () => pm.expect(pm.response.json().checks.database).to.equal('ok'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/health",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "health"
+                            ]
+                        },
+                        "description": "Checks the application and its database. Returns 503 if the database is down."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Create a customer",
+                    "event": [
+                        {
+                            "listen": "prerequest",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.collectionVariables.set('runId', Date.now().toString());"
+                                ]
+                            }
+                        },
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 201', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('createdCustomerId', pm.response.json().data.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/customers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "customers"
+                            ]
+                        },
+                        "description": "Starts a new run: later requests use this customer and new references.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"Ada Obi\",\n    \"email\": \"ada-{{runId}}@example.test\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Same email again",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 409', () => pm.response.to.have.status(409));",
+                                    "pm.test('The code is customer_email_taken', () => pm.expect(pm.response.json().code).to.equal('customer_email_taken'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/customers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "customers"
+                            ]
+                        },
+                        "description": "An email can be registered once, in any letter case.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"name\": \"Ada Obi\",\n    \"email\": \"ada-{{runId}}@example.test\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Create the source wallet",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 201', () => pm.response.to.have.status(201));",
+                                    "pm.test('The balance is 0', () => pm.expect(pm.response.json().data.balance).to.equal(0));",
+                                    "pm.collectionVariables.set('sourceWalletId', pm.response.json().data.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets"
+                            ]
+                        },
+                        "description": "New wallets start at zero.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"customerId\": \"{{createdCustomerId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Create the destination wallet",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 201', () => pm.response.to.have.status(201));",
+                                    "pm.collectionVariables.set('destinationWalletId', pm.response.json().data.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets"
+                            ]
+                        },
+                        "description": "A customer can have several wallets.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"customerId\": \"{{createdCustomerId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get the source wallet",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('It belongs to the new customer', () => pm.expect(pm.response.json().data.customerId).to.equal(pm.collectionVariables.get('createdCustomerId')));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}"
+                            ]
+                        },
+                        "description": "The wallet with its owner and balance."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "2. Deposits",
+            "description": "Deposits arrive as signed PaymentX webhooks. The script on this folder signs every POST request that has no signature yet.",
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "type": "text/javascript",
+                        "exec": [
+                            "if (pm.request.method === 'POST' && !pm.request.headers.has('X-PaymentX-Signature')) {",
+                            "    const webhookSecret = pm.variables.get('webhookSecret');",
+                            "",
+                            "    if (!webhookSecret) {",
+                            "        throw new Error('Set webhookSecret in the collection variables first.');",
+                            "    }",
+                            "",
+                            "    const CryptoJS = require('crypto-js');",
+                            "    const sentBody = pm.variables.replaceIn(pm.request.body.raw);",
+                            "    const signature = CryptoJS.HmacSHA256(sentBody, webhookSecret).toString();",
+                            "",
+                            "    pm.request.headers.upsert({ key: 'X-PaymentX-Signature', value: signature });",
+                            "}"
+                        ]
+                    }
+                }
+            ],
+            "item": [
+                {
+                    "name": "Wrong signature",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 401', () => pm.response.to.have.status(401));",
+                                    "pm.test('The code is invalid_signature', () => pm.expect(pm.response.json().code).to.equal('invalid_signature'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            },
+                            {
+                                "key": "X-PaymentX-Signature",
+                                "value": "not-a-real-signature"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/webhooks/paymentx",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "webhooks",
+                                "paymentx"
+                            ]
+                        },
+                        "description": "Refused before anything is recorded.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"eventId\": \"evt-{{runId}}-1\",\n    \"eventType\": \"deposit.success\",\n    \"data\": {\n        \"reference\": \"DEP-{{runId}}\",\n        \"walletId\": \"{{sourceWalletId}}\",\n        \"amount\": 25000,\n        \"currency\": \"NGN\",\n        \"status\": \"successful\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Deposit ₦250",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The deposit is processed', () => pm.expect(pm.response.json().data.status).to.equal('processed'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/webhooks/paymentx",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "webhooks",
+                                "paymentx"
+                            ]
+                        },
+                        "description": "Credits the source wallet with 25,000 kobo.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"eventId\": \"evt-{{runId}}-1\",\n    \"eventType\": \"deposit.success\",\n    \"data\": {\n        \"reference\": \"DEP-{{runId}}\",\n        \"walletId\": \"{{sourceWalletId}}\",\n        \"amount\": 25000,\n        \"currency\": \"NGN\",\n        \"status\": \"successful\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Same event again",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('This is the second delivery', () => pm.expect(pm.response.json().data.deliveryCount).to.equal(2));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/webhooks/paymentx",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "webhooks",
+                                "paymentx"
+                            ]
+                        },
+                        "description": "PaymentX may deliver an event more than once. The delivery is counted, but no money moves.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"eventId\": \"evt-{{runId}}-1\",\n    \"eventType\": \"deposit.success\",\n    \"data\": {\n        \"reference\": \"DEP-{{runId}}\",\n        \"walletId\": \"{{sourceWalletId}}\",\n        \"amount\": 25000,\n        \"currency\": \"NGN\",\n        \"status\": \"successful\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "New event, same deposit",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The event is a duplicate', () => pm.expect(pm.response.json().data.status).to.equal('duplicate'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/webhooks/paymentx",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "webhooks",
+                                "paymentx"
+                            ]
+                        },
+                        "description": "A different event for a deposit that was already credited.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"eventId\": \"evt-{{runId}}-2\",\n    \"eventType\": \"deposit.success\",\n    \"data\": {\n        \"reference\": \"DEP-{{runId}}\",\n        \"walletId\": \"{{sourceWalletId}}\",\n        \"amount\": 25000,\n        \"currency\": \"NGN\",\n        \"status\": \"successful\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "New event, same deposit, different amount",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 409', () => pm.response.to.have.status(409));",
+                                    "pm.test('The reason is conflicting_deposit_details', () => pm.expect(pm.response.json().data.reason).to.equal('conflicting_deposit_details'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/webhooks/paymentx",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "webhooks",
+                                "paymentx"
+                            ]
+                        },
+                        "description": "Refused, because it disagrees with the deposit that was credited.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"eventId\": \"evt-{{runId}}-3\",\n    \"eventType\": \"deposit.success\",\n    \"data\": {\n        \"reference\": \"DEP-{{runId}}\",\n        \"walletId\": \"{{sourceWalletId}}\",\n        \"amount\": 30000,\n        \"currency\": \"NGN\",\n        \"status\": \"successful\"\n    }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Balance: credited only once",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The balance is 25000', () => pm.expect(pm.response.json().data.balance).to.equal(25000));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}/balance",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}",
+                                "balance"
+                            ]
+                        },
+                        "description": "Balances are whole kobo."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "3. Transfers",
+            "item": [
+                {
+                    "name": "More than the balance",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('The code is insufficient_funds', () => pm.expect(pm.response.json().code).to.equal('insufficient_funds'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/transfers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "transfers"
+                            ]
+                        },
+                        "description": "Refused, and nothing is stored, so the reference can be used again.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"sourceWalletId\": \"{{sourceWalletId}}\",\n    \"destinationWalletId\": \"{{destinationWalletId}}\",\n    \"amount\": 9999999,\n    \"reference\": \"TRF-{{runId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Transfer ₦50",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 201', () => pm.response.to.have.status(201));",
+                                    "pm.test('It is a new transfer', () => pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.equal('false'));",
+                                    "pm.collectionVariables.set('transferId', pm.response.json().data.id);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/transfers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "transfers"
+                            ]
+                        },
+                        "description": "Moves 5,000 kobo from the source wallet to the destination wallet.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"sourceWalletId\": \"{{sourceWalletId}}\",\n    \"destinationWalletId\": \"{{destinationWalletId}}\",\n    \"amount\": 5000,\n    \"reference\": \"TRF-{{runId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Same transfer again",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('It is a replay', () => pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.equal('true'));",
+                                    "pm.test('It is the same transfer', () => pm.expect(pm.response.json().data.id).to.equal(pm.collectionVariables.get('transferId')));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/transfers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "transfers"
+                            ]
+                        },
+                        "description": "A retry returns the original transfer, and no more money moves.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"sourceWalletId\": \"{{sourceWalletId}}\",\n    \"destinationWalletId\": \"{{destinationWalletId}}\",\n    \"amount\": 5000,\n    \"reference\": \"TRF-{{runId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Same reference, different amount",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 409', () => pm.response.to.have.status(409));",
+                                    "pm.test('The code is transfer_reference_conflict', () => pm.expect(pm.response.json().code).to.equal('transfer_reference_conflict'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/transfers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "transfers"
+                            ]
+                        },
+                        "description": "A reference belongs to one transfer.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"sourceWalletId\": \"{{sourceWalletId}}\",\n    \"destinationWalletId\": \"{{destinationWalletId}}\",\n    \"amount\": 6000,\n    \"reference\": \"TRF-{{runId}}\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Amount as text",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('The code is validation_failed', () => pm.expect(pm.response.json().code).to.equal('validation_failed'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/transfers",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "transfers"
+                            ]
+                        },
+                        "description": "Amounts must be whole numbers, not text.",
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n    \"sourceWalletId\": \"{{sourceWalletId}}\",\n    \"destinationWalletId\": \"{{destinationWalletId}}\",\n    \"amount\": \"5000\",\n    \"reference\": \"TRF-{{runId}}-text\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        }
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Get the transfer",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The amount is 5000', () => pm.expect(pm.response.json().data.amount).to.equal(5000));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/transfers/{{transferId}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "transfers",
+                                "{{transferId}}"
+                            ]
+                        },
+                        "description": "The transfer by its ID."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Source balance",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The balance is 20000', () => pm.expect(pm.response.json().data.balance).to.equal(20000));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}/balance",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}",
+                                "balance"
+                            ]
+                        },
+                        "description": "Balances are whole kobo."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Destination balance",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The balance is 5000', () => pm.expect(pm.response.json().data.balance).to.equal(5000));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{destinationWalletId}}/balance",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{destinationWalletId}}",
+                                "balance"
+                            ]
+                        },
+                        "description": "Balances are whole kobo."
+                    },
+                    "response": []
+                }
+            ]
+        },
+        {
+            "name": "4. History",
+            "item": [
+                {
+                    "name": "Money out",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('Only the transfer is listed', () => pm.expect(pm.response.json().data.length).to.equal(1));",
+                                    "pm.test('It left 20000', () => pm.expect(pm.response.json().data[0].balanceAfter).to.equal(20000));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?type=debit",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}",
+                                "transactions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "type",
+                                    "value": "debit"
+                                }
+                            ]
+                        },
+                        "description": "`type` is the direction: `debit` or `credit`."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "First page",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The newest entry is the transfer', () => pm.expect(pm.response.json().data[0].transactionType).to.equal('transfer'));",
+                                    "pm.collectionVariables.set('nextCursor', pm.response.json().meta.nextCursor);"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?limit=1",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}",
+                                "transactions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "limit",
+                                    "value": "1"
+                                }
+                            ]
+                        },
+                        "description": "The newest entry first, one per page."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Next page",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 200', () => pm.response.to.have.status(200));",
+                                    "pm.test('The older entry is the deposit', () => pm.expect(pm.response.json().data[0].transactionType).to.equal('deposit'));",
+                                    "pm.test('This is the last page', () => pm.expect(pm.response.json().meta.nextCursor).to.equal(null));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?limit=1&cursor={{nextCursor}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}",
+                                "transactions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "limit",
+                                    "value": "1"
+                                },
+                                {
+                                    "key": "cursor",
+                                    "value": "{{nextCursor}}"
+                                }
+                            ]
+                        },
+                        "description": "Send `meta.nextCursor` as `cursor`. It is null on the last page."
+                    },
+                    "response": []
+                },
+                {
+                    "name": "Invalid filter",
+                    "event": [
+                        {
+                            "listen": "test",
+                            "script": {
+                                "type": "text/javascript",
+                                "exec": [
+                                    "pm.test('Returns 422', () => pm.response.to.have.status(422));",
+                                    "pm.test('The code is validation_failed', () => pm.expect(pm.response.json().code).to.equal('validation_failed'));"
+                                ]
+                            }
+                        }
+                    ],
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?type=sideways",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "wallets",
+                                "{{sourceWalletId}}",
+                                "transactions"
+                            ],
+                            "query": [
+                                {
+                                    "key": "type",
+                                    "value": "sideways"
+                                }
+                            ]
+                        },
+                        "description": "A wrong filter is refused instead of being ignored."
+                    },
+                    "response": []
+                }
+            ]
+        }
+    ]
+}
