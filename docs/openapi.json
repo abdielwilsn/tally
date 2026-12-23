@@ -63,6 +63,143 @@
                 }
             }
         },
+        "/wallets/{wallet}/transactions": {
+            "get": {
+                "operationId": "wallets.transactions.index",
+                "description": "Newest first, in the exact order the wallet's balance changed. Each item is one\nside of a transaction on this wallet: `type` is `debit` for money out and `credit`\nfor money in. Pages are cursor-based: pass `meta.nextCursor` as `cursor` to get the\nnext page, keeping the same filters. `nextCursor` is null on the last page.",
+                "summary": "List a wallet's transaction history",
+                "tags": [
+                    "Wallet"
+                ],
+                "parameters": [
+                    {
+                        "name": "wallet",
+                        "in": "path",
+                        "required": true,
+                        "description": "The wallet ID",
+                        "schema": {
+                            "type": "string",
+                            "format": "uuid"
+                        }
+                    },
+                    {
+                        "name": "type",
+                        "in": "query",
+                        "description": "Entry side: \"debit\" is money out of the wallet, \"credit\" is money in.",
+                        "schema": {
+                            "$ref": "#/components/schemas/EntryDirection"
+                        }
+                    },
+                    {
+                        "name": "transactionType",
+                        "in": "query",
+                        "schema": {
+                            "$ref": "#/components/schemas/TransactionType"
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "description": "Inclusive. A date alone means the start of that day (from) or its end (to), in UTC.",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "minAmount",
+                        "in": "query",
+                        "description": "Inclusive bounds in kobo.",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "maxAmount",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 100
+                        }
+                    },
+                    {
+                        "name": "cursor",
+                        "in": "query",
+                        "description": "The nextCursor value from the previous page.",
+                        "schema": {
+                            "type": "string",
+                            "maxLength": 200
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Array of `TransactionHistoryEntryResource`",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/TransactionHistoryEntryResource"
+                                            }
+                                        },
+                                        "meta": {
+                                            "type": "object",
+                                            "properties": {
+                                                "nextCursor": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "limit": {
+                                                    "type": "integer"
+                                                }
+                                            },
+                                            "required": [
+                                                "nextCursor",
+                                                "limit"
+                                            ]
+                                        }
+                                    },
+                                    "required": [
+                                        "data",
+                                        "meta"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "$ref": "#/components/responses/NotFound"
+                    },
+                    "422": {
+                        "$ref": "#/components/responses/ValidationException"
+                    }
+                }
+            }
+        },
         "/webhooks/paymentx": {
             "post": {
                 "operationId": "webhooks.paymentx",
@@ -492,6 +629,14 @@
                 ],
                 "title": "CustomerResource"
             },
+            "EntryDirection": {
+                "type": "string",
+                "enum": [
+                    "debit",
+                    "credit"
+                ],
+                "title": "EntryDirection"
+            },
             "PaymentXWebhookRequest": {
                 "type": "object",
                 "description": "Validates only the envelope needed to record the event. The deposit\ndetails inside `data` are checked while processing, so a signed event\nwith bad details is still recorded with the reason it was rejected.",
@@ -602,6 +747,69 @@
                     "customerId"
                 ],
                 "title": "StoreWalletRequest"
+            },
+            "TransactionHistoryEntryResource": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "description": "The ledger entry's ID, as a string so 64-bit values survive JSON parsers that use floats."
+                    },
+                    "transactionId": {
+                        "type": "string"
+                    },
+                    "transactionType": {
+                        "type": "string",
+                        "enum": [
+                            "transfer",
+                            "deposit",
+                            "opening_balance"
+                        ]
+                    },
+                    "type": {
+                        "type": "string",
+                        "description": "\"debit\" is money out of the wallet, \"credit\" is money in.",
+                        "enum": [
+                            "debit",
+                            "credit"
+                        ]
+                    },
+                    "amount": {
+                        "type": "integer",
+                        "description": "Kobo."
+                    },
+                    "balanceAfter": {
+                        "type": "integer",
+                        "description": "The wallet's balance in kobo right after this entry."
+                    },
+                    "currency": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "description": "ISO 8601, UTC."
+                    }
+                },
+                "required": [
+                    "id",
+                    "transactionId",
+                    "transactionType",
+                    "type",
+                    "amount",
+                    "balanceAfter",
+                    "currency",
+                    "createdAt"
+                ],
+                "title": "TransactionHistoryEntryResource"
+            },
+            "TransactionType": {
+                "type": "string",
+                "enum": [
+                    "transfer",
+                    "deposit",
+                    "opening_balance"
+                ],
+                "title": "TransactionType"
             },
             "TransferResource": {
                 "type": "object",
