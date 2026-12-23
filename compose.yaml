@@ -67,7 +67,9 @@ services:
 
   scheduler:
     <<: [*app, *after-migrations]
-    command: php artisan schedule:work
+    # Laravel discards what scheduled commands print. "3>&2" gives them a copy of this
+    # container's stderr, and they write their log lines to that instead.
+    command: sh -c "exec env LOG_STDERR_STREAM=php://fd/3 php artisan schedule:work 3>&2"
 
 configs:
   create-test-database:

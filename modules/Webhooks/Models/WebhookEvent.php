@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Modules\Webhooks\Enums\WebhookEventStatus;
 use Modules\Webhooks\Enums\WebhookOutcomeReason;
 use Modules\Webhooks\Handling\WebhookEventOutcome;
@@ -45,6 +46,18 @@ class WebhookEvent extends Model
             'deposit_transaction_id' => $outcome->depositTransactionId,
             'processed_at' => now(),
         ])->save();
+    }
+
+    /**
+     * PaymentX's own reference for the payment, for finding it in the logs.
+     *
+     * A rejected event can hold anything here, so it is shortened, and null if it is not text.
+     */
+    public function paymentReference(): ?string
+    {
+        $reference = $this->payload['data']['reference'] ?? null;
+
+        return is_string($reference) ? Str::limit($reference, 100) : null;
     }
 
     /**

@@ -48,6 +48,7 @@ class ReceivePaymentXEvent
 
         Log::info('Handled a PaymentX event.', [
             'event_id' => $webhookEvent->event_id,
+            'reference' => $webhookEvent->paymentReference(),
             'status' => $webhookEvent->status->value,
             'reason' => $webhookEvent->outcome_reason?->value,
             'deposit_transaction_id' => $webhookEvent->deposit_transaction_id,
@@ -113,6 +114,7 @@ class ReceivePaymentXEvent
         if (! hash_equals($recordedEvent->payload_hash, $payloadHash)) {
             Log::warning('PaymentX reused an event ID with a different payload; ignoring the new payload.', [
                 'event_id' => $payload['eventId'],
+                'reference' => $recordedEvent->paymentReference(),
             ]);
 
             throw new WebhookEventIdReused;

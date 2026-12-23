@@ -63,6 +63,7 @@ class RecoverStuckPaymentXEvents
 
         Log::info('Reprocessed a stuck PaymentX event.', [
             'event_id' => $eventId,
+            'reference' => $webhookEvent->paymentReference(),
             'status' => $webhookEvent->status->value,
             'deposit_transaction_id' => $webhookEvent->deposit_transaction_id,
         ]);

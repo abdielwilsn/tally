@@ -1,6 +1,6 @@
 <?php
 
-use Monolog\Formatter\JsonFormatter;
+use App\Exceptions\JsonLogFormatterWithoutRowValues;
 use Monolog\Handler\NullHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
@@ -65,7 +65,7 @@ return [
             'driver' => 'single',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
-            'formatter' => JsonFormatter::class,
+            'formatter' => JsonLogFormatterWithoutRowValues::class,
             'formatter_with' => ['includeStacktraces' => true],
             'replace_placeholders' => true,
         ],
@@ -74,7 +74,7 @@ return [
             'driver' => 'daily',
             'path' => storage_path('logs/laravel.log'),
             'level' => env('LOG_LEVEL', 'debug'),
-            'formatter' => JsonFormatter::class,
+            'formatter' => JsonLogFormatterWithoutRowValues::class,
             'formatter_with' => ['includeStacktraces' => true],
             'max_files' => env('LOG_DAILY_DAYS', 14),
             'replace_placeholders' => true,
@@ -114,9 +114,11 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'handler' => StreamHandler::class,
             'handler_with' => [
-                'stream' => 'php://stderr',
+                // Laravel discards what scheduled commands print, including their stderr, so the
+                // scheduler gives them a copy of its own as descriptor 3 (see compose.yaml).
+                'stream' => env('LOG_STDERR_STREAM', 'php://stderr'),
             ],
-            'formatter' => JsonFormatter::class,
+            'formatter' => JsonLogFormatterWithoutRowValues::class,
             'formatter_with' => ['includeStacktraces' => true],
             'processors' => [PsrLogMessageProcessor::class],
         ],
