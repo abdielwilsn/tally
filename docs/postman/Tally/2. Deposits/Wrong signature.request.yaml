@@ -1,0 +1,28 @@
+$kind: http-request
+description: Refused before anything is recorded.
+url: "{{baseUrl}}/webhooks/paymentx"
+method: POST
+headers:
+  Content-Type: application/json
+  X-PaymentX-Signature: not-a-real-signature
+body:
+  type: json
+  content: |-
+    {
+        "eventId": "evt-{{runId}}-1",
+        "eventType": "deposit.success",
+        "data": {
+            "reference": "DEP-{{runId}}",
+            "walletId": "{{sourceWalletId}}",
+            "amount": 25000,
+            "currency": "NGN",
+            "status": "successful"
+        }
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 401', () => pm.response.to.have.status(401));
+      pm.test('The code is invalid_signature', () => pm.expect(pm.response.json().code).to.equal('invalid_signature'));
+    language: text/javascript
+order: 1000

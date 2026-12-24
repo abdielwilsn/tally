@@ -1,0 +1,27 @@
+$kind: http-request
+description: PaymentX may deliver an event more than once. The delivery is counted, but no money moves.
+url: "{{baseUrl}}/webhooks/paymentx"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "eventId": "evt-{{runId}}-1",
+        "eventType": "deposit.success",
+        "data": {
+            "reference": "DEP-{{runId}}",
+            "walletId": "{{sourceWalletId}}",
+            "amount": 25000,
+            "currency": "NGN",
+            "status": "successful"
+        }
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 200', () => pm.response.to.have.status(200));
+      pm.test('This is the second delivery', () => pm.expect(pm.response.json().data.deliveryCount).to.equal(2));
+    language: text/javascript
+order: 3000

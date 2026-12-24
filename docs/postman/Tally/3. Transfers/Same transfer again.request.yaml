@@ -1,0 +1,23 @@
+$kind: http-request
+description: A retry returns the original transfer, and no more money moves.
+url: "{{baseUrl}}/transfers"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "sourceWalletId": "{{sourceWalletId}}",
+        "destinationWalletId": "{{destinationWalletId}}",
+        "amount": 5000,
+        "reference": "TRF-{{runId}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 200', () => pm.response.to.have.status(200));
+      pm.test('It is a replay', () => pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.equal('true'));
+      pm.test('It is the same transfer', () => pm.expect(pm.response.json().data.id).to.equal(pm.collectionVariables.get('transferId')));
+    language: text/javascript
+order: 3000

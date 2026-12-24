@@ -1,0 +1,19 @@
+$kind: http-request
+description: A customer can have several wallets.
+url: "{{baseUrl}}/wallets"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "customerId": "{{createdCustomerId}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 201', () => pm.response.to.have.status(201));
+      pm.collectionVariables.set('destinationWalletId', pm.response.json().data.id);
+    language: text/javascript
+order: 5000

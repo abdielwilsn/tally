@@ -1,0 +1,20 @@
+$kind: http-request
+description: New wallets start at zero.
+url: "{{baseUrl}}/wallets"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "customerId": "{{createdCustomerId}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 201', () => pm.response.to.have.status(201));
+      pm.test('The balance is 0', () => pm.expect(pm.response.json().data.balance).to.equal(0));
+      pm.collectionVariables.set('sourceWalletId', pm.response.json().data.id);
+    language: text/javascript
+order: 4000

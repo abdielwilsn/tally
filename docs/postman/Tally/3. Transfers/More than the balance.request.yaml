@@ -1,0 +1,22 @@
+$kind: http-request
+description: Refused, and nothing is stored, so the reference can be used again.
+url: "{{baseUrl}}/transfers"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "sourceWalletId": "{{sourceWalletId}}",
+        "destinationWalletId": "{{destinationWalletId}}",
+        "amount": 9999999,
+        "reference": "TRF-{{runId}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 422', () => pm.response.to.have.status(422));
+      pm.test('The code is insufficient_funds', () => pm.expect(pm.response.json().code).to.equal('insufficient_funds'));
+    language: text/javascript
+order: 1000

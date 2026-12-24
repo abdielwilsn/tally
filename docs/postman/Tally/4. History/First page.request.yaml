@@ -1,0 +1,14 @@
+$kind: http-request
+description: The newest entry first, one per page.
+url: "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?limit=1"
+method: GET
+queryParams:
+  limit: "1"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 200', () => pm.response.to.have.status(200));
+      pm.test('The newest entry is the transfer', () => pm.expect(pm.response.json().data[0].transactionType).to.equal('transfer'));
+      pm.collectionVariables.set('nextCursor', pm.response.json().meta.nextCursor);
+    language: text/javascript
+order: 2000

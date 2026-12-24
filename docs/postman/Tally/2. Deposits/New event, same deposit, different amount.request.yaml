@@ -1,0 +1,27 @@
+$kind: http-request
+description: Refused, because it disagrees with the deposit that was credited.
+url: "{{baseUrl}}/webhooks/paymentx"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "eventId": "evt-{{runId}}-3",
+        "eventType": "deposit.success",
+        "data": {
+            "reference": "DEP-{{runId}}",
+            "walletId": "{{sourceWalletId}}",
+            "amount": 30000,
+            "currency": "NGN",
+            "status": "successful"
+        }
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 409', () => pm.response.to.have.status(409));
+      pm.test('The reason is conflicting_deposit_details', () => pm.expect(pm.response.json().data.reason).to.equal('conflicting_deposit_details'));
+    language: text/javascript
+order: 5000

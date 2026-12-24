@@ -1,0 +1,20 @@
+$kind: http-request
+description: An email can be registered once, in any letter case.
+url: "{{baseUrl}}/customers"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "name": "Ada Obi",
+        "email": "ada-{{runId}}@example.test"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 409', () => pm.response.to.have.status(409));
+      pm.test('The code is customer_email_taken', () => pm.expect(pm.response.json().code).to.equal('customer_email_taken'));
+    language: text/javascript
+order: 3000

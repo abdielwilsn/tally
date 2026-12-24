@@ -1,0 +1,13 @@
+$kind: http-request
+description: A wrong filter is refused instead of being ignored.
+url: "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?type=sideways"
+method: GET
+queryParams:
+  type: sideways
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 422', () => pm.response.to.have.status(422));
+      pm.test('The code is validation_failed', () => pm.expect(pm.response.json().code).to.equal('validation_failed'));
+    language: text/javascript
+order: 4000

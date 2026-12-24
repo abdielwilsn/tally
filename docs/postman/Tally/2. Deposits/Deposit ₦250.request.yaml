@@ -1,0 +1,27 @@
+$kind: http-request
+description: Credits the source wallet with 25,000 kobo.
+url: "{{baseUrl}}/webhooks/paymentx"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "eventId": "evt-{{runId}}-1",
+        "eventType": "deposit.success",
+        "data": {
+            "reference": "DEP-{{runId}}",
+            "walletId": "{{sourceWalletId}}",
+            "amount": 25000,
+            "currency": "NGN",
+            "status": "successful"
+        }
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 200', () => pm.response.to.have.status(200));
+      pm.test('The deposit is processed', () => pm.expect(pm.response.json().data.status).to.equal('processed'));
+    language: text/javascript
+order: 2000

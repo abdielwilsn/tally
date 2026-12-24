@@ -1,0 +1,23 @@
+$kind: http-request
+description: Moves 5,000 kobo from the source wallet to the destination wallet.
+url: "{{baseUrl}}/transfers"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "sourceWalletId": "{{sourceWalletId}}",
+        "destinationWalletId": "{{destinationWalletId}}",
+        "amount": 5000,
+        "reference": "TRF-{{runId}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 201', () => pm.response.to.have.status(201));
+      pm.test('It is a new transfer', () => pm.expect(pm.response.headers.get('Idempotent-Replayed')).to.equal('false'));
+      pm.collectionVariables.set('transferId', pm.response.json().data.id);
+    language: text/javascript
+order: 2000

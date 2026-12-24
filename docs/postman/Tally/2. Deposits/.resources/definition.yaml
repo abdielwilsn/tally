@@ -1,0 +1,20 @@
+$kind: collection
+description: Deposits arrive as signed PaymentX webhooks. The script on this folder signs every POST request that has no signature yet.
+scripts:
+  - type: http:beforeRequest
+    code: |-
+      if (pm.request.method === 'POST' && !pm.request.headers.has('X-PaymentX-Signature')) {
+          const webhookSecret = pm.variables.get('webhookSecret');
+
+          if (!webhookSecret) {
+              throw new Error('Set webhookSecret in the collection variables first.');
+          }
+
+          const CryptoJS = require('crypto-js');
+          const sentBody = pm.variables.replaceIn(pm.request.body.raw);
+          const signature = CryptoJS.HmacSHA256(sentBody, webhookSecret).toString();
+
+          pm.request.headers.upsert({ key: 'X-PaymentX-Signature', value: signature });
+      }
+    language: text/javascript
+order: 2000

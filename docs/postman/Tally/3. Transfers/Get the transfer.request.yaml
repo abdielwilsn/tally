@@ -1,0 +1,11 @@
+$kind: http-request
+description: The transfer by its ID.
+url: "{{baseUrl}}/transfers/{{transferId}}"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 200', () => pm.response.to.have.status(200));
+      pm.test('The amount is 5000', () => pm.expect(pm.response.json().data.amount).to.equal(5000));
+    language: text/javascript
+order: 6000

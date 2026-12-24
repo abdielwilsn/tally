@@ -1,0 +1,7 @@
+# Use this workspace to collaborate
+workspace:
+  id: f6d5b6a5-b204-4ee8-802e-dde6789459c8
+
+localResources:
+  collections:
+    - ../docs/postman/Tally

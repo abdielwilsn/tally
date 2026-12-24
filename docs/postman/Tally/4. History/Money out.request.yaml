@@ -1,0 +1,14 @@
+$kind: http-request
+description: "`type` is the direction: `debit` or `credit`."
+url: "{{baseUrl}}/wallets/{{sourceWalletId}}/transactions?type=debit"
+method: GET
+queryParams:
+  type: debit
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 200', () => pm.response.to.have.status(200));
+      pm.test('Only the transfer is listed', () => pm.expect(pm.response.json().data.length).to.equal(1));
+      pm.test('It left 20000', () => pm.expect(pm.response.json().data[0].balanceAfter).to.equal(20000));
+    language: text/javascript
+order: 1000

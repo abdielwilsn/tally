@@ -1,0 +1,16 @@
+$kind: collection
+description: |-
+  Every endpoint, in an order that works from top to bottom.
+
+  Set `webhookSecret` in the collection variables to the `PAYMENTX_WEBHOOK_SECRET` of the server you are testing. IDs are saved automatically, and deposits are signed automatically.
+
+  "Create a customer" starts a new run with new references, so send it again to start over.
+variables:
+  baseUrl: http://127.0.0.1:8000
+  webhookSecret: ""
+  runId: ""
+  createdCustomerId: ""
+  sourceWalletId: ""
+  destinationWalletId: ""
+  transferId: ""
+  nextCursor: ""

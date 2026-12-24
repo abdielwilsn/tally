@@ -1,0 +1,23 @@
+$kind: http-request
+description: "Starts a new run: later requests use this customer and new references."
+url: "{{baseUrl}}/customers"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+        "name": "Ada Obi",
+        "email": "ada-{{runId}}@example.test"
+    }
+scripts:
+  - type: beforeRequest
+    code: pm.collectionVariables.set('runId', Date.now().toString());
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Returns 201', () => pm.response.to.have.status(201));
+      pm.collectionVariables.set('createdCustomerId', pm.response.json().data.id);
+    language: text/javascript
+order: 2000
