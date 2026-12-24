@@ -614,7 +614,7 @@ I used Claude Code. It suggested designs and wrote most of the code, tests and d
 
 
 
-About 7.25 hours, in one day.
+About 11.8 hours, over 23 and 24 December.
 
 | Work | Hours |
 |---|---|
@@ -628,3 +628,5 @@ About 7.25 hours, in one day.
 | Diagram and README | 0.75 |
 | Refactoring and module boundaries | 0.75 |
 | Requirements review, observability, Docker and fixes | 1 |
+| Final task-by-task review, fixes and tests | 1.8 |
+| Reading the brief, going through the code and testing it myself | 2.75 |
