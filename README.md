@@ -565,6 +565,7 @@ Nothing the assessment requires is missing. These are its limits, and what I wou
 
 **Known weaknesses**
 
+- Reconciliation compares our own records with each other and with the events PaymentX sent. It cannot find a payment PaymentX took but never told us about. In production I would also match deposits by reference against PaymentX's settlement report every day.
 - The scaling plan is not load-tested, and the performance figures come from one laptop.
 - A rejected event is final. If its wallet is created later, PaymentX must send a new event ID.
 - Timestamps are stored to the second. Ordering uses entry IDs, so it is not affected.
